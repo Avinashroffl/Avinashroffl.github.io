@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <title>Avinash R · Drive Portfolio</title>
+    <meta
+      name="description"
+      content="Interactive 3D car-driving portfolio for Avinash R — Member Technical Staff at Zoho. Full Stack Developer (Java, Spring Boot, MySQL, Redis, Kafka)."
+    />
+    <meta name="theme-color" content="#071018" />
+    <link rel="icon" href="../favicon-32.png" type="image/png" sizes="32x32" />
+    <link rel="icon" href="../favicon.png" type="image/png" sizes="48x48" />
+    <link rel="apple-touch-icon" href="../apple-touch-icon.png" sizes="180x180" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+          "cannon-es": "https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <canvas id="game-canvas" aria-label="Interactive 3D Portfolio World"></canvas>
+
+    <!-- Top HUD -->
+    <header class="hud-top">
+      <div>
+        <div class="hud-brand-card">
+          <div class="brand-mark">AR</div>
+          <div class="brand-info">
+            <h1>Avinash R · Drive Portfolio</h1>
+            <p>Member Technical Staff @ Zoho · Full Stack</p>
+          </div>
+        </div>
+        <div class="hud-stats">
+          <div class="stat-chip"><strong id="hud-speed">0</strong> km/h</div>
+          <div class="stat-chip">
+            Nitro
+            <div class="nitro-track"><div class="nitro-fill" id="nitro-fill"></div></div>
+          </div>
+          <div class="stat-chip">Zones <strong id="zones-count">1 / 7</strong></div>
+          <div class="stat-chip">🎳 Pins <strong id="pins-count">0 / 10</strong></div>
+        </div>
+      </div>
+
+      <div class="hud-right">
+        <div class="hud-actions">
+          <button type="button" class="hud-btn" id="btn-weather" title="Cycle weather">☀️ Sunny</button>
+          <button type="button" class="hud-btn hud-btn--zones" id="btn-zones">🗺️ Zones</button>
+          <button type="button" class="hud-btn" id="btn-sound">🔊 Sound On</button>
+          <button type="button" class="hud-btn" id="btn-camera">🎥 Iso Cam</button>
+          <button type="button" class="hud-btn" id="btn-reset-car">🔄 Upright (R)</button>
+          <button type="button" class="hud-btn" id="btn-reset-world">🧱 Reset Props</button>
+          <a class="resume-link" href="../professional/">📄 Classic Resume</a>
+        </div>
+        <nav class="warp-bar" id="warp-bar" aria-label="Quick warp to portfolio zones"></nav>
+      </div>
+    </header>
+
+    <!-- Zone Proximity Prompt -->
+    <div class="zone-banner" id="zone-banner">
+      <div>
+        <span class="zone-banner-badge" id="zone-banner-badge">ZONE</span>
+        <div class="zone-banner-title" id="zone-banner-title">Title</div>
+      </div>
+      <button type="button" class="zone-banner-btn" id="zone-banner-btn">Open (E)</button>
+    </div>
+
+    <!-- Bottom HUD -->
+    <div class="hud-bottom">
+      <div class="minimap-wrap">
+        <canvas id="minimap" width="156" height="156" aria-label="Campus Minimap"></canvas>
+      </div>
+      <div class="controls-legend">
+        <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>Arrows</kbd> Drive</span>
+        <span><kbd>Shift</kbd> Nitro</span>
+        <span><kbd>Space</kbd> Drift</span>
+        <span><kbd>H</kbd> Horn</span>
+        <span><kbd>E</kbd> Open Zone</span>
+        <span><kbd>C</kbd> Camera</span>
+      </div>
+    </div>
+
+    <!-- Mobile Touch Controls -->
+    <div class="touch-controls" id="touch-controls">
+      <div class="touch-joystick" id="touch-joystick">
+        <div class="touch-knob" id="touch-knob"></div>
+      </div>
+      <div class="touch-pedals">
+        <button type="button" class="touch-btn touch-btn--nitro" id="btn-nitro">NITRO</button>
+        <button type="button" class="touch-btn touch-btn--gas" id="btn-gas">GAS</button>
+        <button type="button" class="touch-btn" id="btn-horn">HORN</button>
+        <button type="button" class="touch-btn" id="btn-rev">REV</button>
+      </div>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <!-- Start Overlay -->
+    <div class="start-overlay" id="start-overlay">
+      <div class="start-card">
+        <div class="start-top">
+          <img class="start-avatar" src="../profile.jpeg" alt="Avinash R" />
+          <div>
+            <p class="start-eyebrow">Full Stack Engineering · Interactive 3D Campus</p>
+            <h2 class="start-title">Avinash R — Drive Portfolio</h2>
+          </div>
+        </div>
+        <p class="start-sub">
+          Explore Avinash’s production work at Zoho, full-stack projects, engineering skills, and TCE credentials in a playable 3D driving campus — smash skill crates, launch off the turbo ramp, bowl 10 API pins, or warp directly to any section.
+        </p>
+        <div class="start-highlights">
+          <div class="start-hl"><strong>100+ TB/day</strong><span>Storage reclaimed</span></div>
+          <div class="start-hl"><strong>95% faster</strong><span>Large-file APIs</span></div>
+          <div class="start-hl"><strong>&lt;4 hrs</strong><span>SSL enablement</span></div>
+          <div class="start-hl"><strong>1,000+</strong><span>Issues owned</span></div>
+        </div>
+        <div class="start-actions">
+          <button type="button" class="btn-primary" id="start-btn">Start Driving (Enter)</button>
+          <a class="btn-secondary" href="../professional/">View Classic Resume →</a>
+          <a class="btn-secondary" href="../">macOS / iPhone Site</a>
+        </div>
+      </div>
+    </div>
+
+    <!-- Zone Detail Modal -->
+    <div class="zone-modal" id="zone-modal" hidden role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-panel">
+        <header class="modal-header">
+          <div>
+            <span class="modal-badge" id="modal-badge">ZONE</span>
+            <h2 id="modal-title">Title</h2>
+            <p class="modal-subtitle" id="modal-subtitle">Subtitle</p>
+          </div>
+          <button type="button" class="modal-close" id="modal-close" aria-label="Close">×</button>
+        </header>
+        <div class="modal-body" id="modal-body"></div>
+        <footer class="modal-footer" id="modal-footer"></footer>
+      </div>
+    </div>
+
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>
