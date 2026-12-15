@@ -51,18 +51,37 @@
             <div class="nitro-track"><div class="nitro-fill" id="nitro-fill"></div></div>
           </div>
           <div class="stat-chip">Zones <strong id="zones-count">1 / 7</strong></div>
+          <div class="stat-chip">💎 Orbs <strong id="orbs-count">0 / 10</strong></div>
           <div class="stat-chip">🎳 Pins <strong id="pins-count">0 / 10</strong></div>
+          <button type="button" class="stat-chip stat-chip--btn" id="btn-badges" title="View Explorer Achievements">
+            🏆 <strong id="badges-count">0 / 6</strong>
+          </button>
+          <div class="stat-chip" id="mission-chip">📦 Zoho <strong id="mission-count">0 / 3</strong></div>
+          <div class="stat-chip" id="lap-chip" hidden>⏱️ <strong id="lap-time">0.0s</strong></div>
         </div>
       </div>
 
       <div class="hud-right">
         <div class="hud-actions">
           <button type="button" class="hud-btn" id="btn-weather" title="Cycle weather">☀️ Sunny</button>
+          <button type="button" class="hud-btn" id="btn-lights" title="Cycle headlights (L)">💡 Auto</button>
+          <button type="button" class="hud-btn" id="btn-paint" title="Change car livery">🎨 Paint</button>
+          <button type="button" class="hud-btn" id="btn-autopilot" title="Toggle scenic autopilot tour">🧭 Auto Tour</button>
+          <button type="button" class="hud-btn" id="btn-photo" title="Hide HUD for screenshot (P)">📸 Photo</button>
+          <button type="button" class="hud-btn" id="btn-quality" title="Toggle graphics quality">⚡ High</button>
           <button type="button" class="hud-btn hud-btn--zones" id="btn-zones">🗺️ Zones</button>
           <button type="button" class="hud-btn" id="btn-sound">🔊 Sound On</button>
           <button type="button" class="hud-btn" id="btn-camera">🎥 Iso Cam</button>
           <button type="button" class="hud-btn" id="btn-reset-car">🔄 Upright (R)</button>
           <button type="button" class="hud-btn" id="btn-reset-world">🧱 Reset Props</button>
+          <a
+            class="ai-link"
+            href="https://avinashroffl.github.io/rag-portfolio/"
+            target="_blank"
+            rel="noreferrer"
+            title="Ask Avinash's RAG AI Portfolio before hiring"
+            >🤖 Ask AI</a
+          >
           <a class="resume-link" href="../professional/">📄 Classic Resume</a>
         </div>
         <nav class="warp-bar" id="warp-bar" aria-label="Quick warp to portfolio zones"></nav>
@@ -90,8 +109,12 @@
         <span><kbd>H</kbd> Horn</span>
         <span><kbd>E</kbd> Open Zone</span>
         <span><kbd>C</kbd> Camera</span>
+        <span><kbd>L</kbd> Lights</span>
+        <span><kbd>P</kbd> Photo</span>
       </div>
     </div>
+
+    <button type="button" class="photo-exit-btn" id="btn-exit-photo" hidden>📸 Exit Photo Mode (P)</button>
 
     <!-- Mobile Touch Controls -->
     <div class="touch-controls" id="touch-controls">
@@ -129,6 +152,13 @@
         </div>
         <div class="start-actions">
           <button type="button" class="btn-primary" id="start-btn">Start Driving (Enter)</button>
+          <a
+            class="btn-ai"
+            href="https://avinashroffl.github.io/rag-portfolio/"
+            target="_blank"
+            rel="noreferrer"
+            >🤖 Ask AI About Me</a
+          >
           <a class="btn-secondary" href="../professional/">View Classic Resume →</a>
           <a class="btn-secondary" href="../">macOS / iPhone Site</a>
         </div>

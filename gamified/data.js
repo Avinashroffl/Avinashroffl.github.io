@@ -19,6 +19,7 @@ export const PROFILE = {
   github: "https://github.com/avinashroffl",
   professionalUrl: "../professional/",
   macPortfolioUrl: "../",
+  ragPortfolioUrl: "https://avinashroffl.github.io/rag-portfolio/",
   portrait: "../profile.jpeg",
 };
 
@@ -76,6 +77,7 @@ export const ZONES = {
     ],
     links: [
       { label: "Email Avinash", href: PROFILE.mailto, primary: true },
+      { label: "🤖 Ask AI About Me", href: PROFILE.ragPortfolioUrl, external: true },
       { label: "LinkedIn", href: PROFILE.linkedin, external: true },
       { label: "GitHub", href: PROFILE.github, external: true },
       { label: "Classic Resume", href: PROFILE.professionalUrl },
@@ -90,7 +92,7 @@ export const ZONES = {
     badge: "IMPACT ARENA",
     color: "#38bdf8",
     hex: 0x38bdf8,
-    position: { x: -38, z: -34 },
+    position: { x: -56, z: -52 },
     triggerRadius: 8.5,
     summary:
       "Four production milestones from owning enterprise SaaS file workflows at Zoho. Knock down the 10-pin API Bowling Alley nearby while you're here!",
@@ -121,7 +123,7 @@ export const ZONES = {
     badge: "ZOHO & LEADERSHIP",
     color: "#2dd4bf",
     hex: 0x2dd4bf,
-    position: { x: 40, z: -34 },
+    position: { x: 58, z: -52 },
     triggerRadius: 8.5,
     summary:
       "Full stack ownership at Zoho Corporation (Madurai) plus national campus leadership across IIT, IIM, and ACM programs.",
@@ -168,7 +170,7 @@ export const ZONES = {
     badge: "SKILLS YARD",
     color: "#f59e0b",
     hex: 0xf59e0b,
-    position: { x: -46, z: 16 },
+    position: { x: -74, z: 24 },
     triggerRadius: 8.5,
     summary:
       "Smash through the physics skill crates or launch off the Turbo Ramp! Everything here powers real production services.",
@@ -240,7 +242,7 @@ export const ZONES = {
     badge: "PROJECTS SPEEDWAY",
     color: "#a78bfa",
     hex: 0xa78bfa,
-    position: { x: 46, z: 16 },
+    position: { x: 74, z: 24 },
     triggerRadius: 8.5,
     summary:
       "Three shipped products spanning Spring Boot e-commerce, framework-free OS-style web UX, and real-time civic tracking.",
@@ -291,7 +293,7 @@ export const ZONES = {
     badge: "TCE QUAD",
     color: "#34d399",
     hex: 0x34d399,
-    position: { x: -34, z: 46 },
+    position: { x: -50, z: 72 },
     triggerRadius: 8.5,
     summary:
       "B.Tech Information Technology at Thiagarajar College of Engineering — Best Outgoing Student (2019–2023) — plus industry certifications.",
@@ -340,10 +342,22 @@ export const ZONES = {
     badge: "CONTACT PIT-STOP",
     color: "#fb7185",
     hex: 0xfb7185,
-    position: { x: 34, z: 46 },
+    position: { x: 50, z: 72 },
     triggerRadius: 8.5,
     summary:
-      "If you need someone who owns Java / Spring services, cares about latency and data, and closes the loop in production — let’s talk.",
+      "If you need someone who owns Java / Spring services, cares about latency and data, and closes the loop in production — let’s talk. Want quick answers before reaching out? Interview Avinash’s RAG AI Assistant!",
+    aiPitch: {
+      title: "Evaluating Avinash for your team? Ask his AI Portfolio",
+      description:
+        "Chat directly with an AI trained on Avinash’s Zoho production impact, Java/Spring Boot architecture, projects, and TCE background to quickly evaluate role fit.",
+      prompts: [
+        "“How did Avinash cut large-file API latency by 95%?”",
+        "“Tell me about his 100+ TB/day version-retention system.”",
+        "“Is he a strong fit for a Senior / Full Stack Java role?”",
+      ],
+      ctaLabel: "🤖 Launch AI Recruiter Q&A →",
+      href: "https://avinashroffl.github.io/rag-portfolio/",
+    },
     sections: [
       {
         heading: "Direct Channels",
@@ -352,12 +366,14 @@ export const ZONES = {
           "Email: avinashroffl@gmail.com",
           "LinkedIn: linkedin.com/in/avinashrofficial",
           "GitHub: github.com/avinashroffl",
+          "AI Q&A Assistant: avinashroffl.github.io/rag-portfolio",
           "Classic Resume: avinashroffl.github.io/professional",
         ],
       },
     ],
     links: [
-      { label: "Email Avinash", href: PROFILE.mailto, primary: true },
+      { label: "🤖 Ask AI About Avinash", href: PROFILE.ragPortfolioUrl, external: true, primary: true },
+      { label: "Email Avinash", href: PROFILE.mailto },
       { label: "LinkedIn", href: PROFILE.linkedin, external: true },
       { label: "GitHub", href: PROFILE.github, external: true },
       { label: "Classic Resume", href: PROFILE.professionalUrl },

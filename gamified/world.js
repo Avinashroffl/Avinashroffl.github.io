@@ -98,9 +98,10 @@ const LOOP_SEGMENTS = [
 ];
 
 const PONDS = [
-  { name: "northLake", x: 0, z: -46, rx: 11.5, rz: 7.4, hasPier: true },
-  { name: "westPond", x: -26, z: -6, rx: 7.6, rz: 5.8, hasPier: false },
-  { name: "eastPond", x: 26, z: -6, rx: 7.6, rz: 5.8, hasPier: false },
+  { name: "northLake", x: 0, z: -76, rx: 14.5, rz: 9.0, hasPier: true },
+  { name: "westLake", x: -28, z: -26, rx: 12.5, rz: 8.6, hasPier: false },
+  { name: "eastLake", x: 29, z: -26, rx: 12.5, rz: 8.6, hasPier: false },
+  { name: "southPond", x: 0, z: 72, rx: 11.0, rz: 6.5, hasPier: false },
 ];
 
 export class CampusWorld {
@@ -120,7 +121,43 @@ export class CampusWorld {
     this.waterMeshes = [];
     this.clouds = [];
     this.birds = [];
+    this.treeSwings = [];
+    this.butterflies = [];
+    this.koiFish = [];
+    this.waterfallDrops = [];
+    this.orbs = [];
+    this.checkpoints = [];
+    this.stuntRings = [];
+    this.missionCrates = [];
+    this.missionCarried = 0;
+    this.missionComplete = false;
+    this.zohoLedMats = [];
+    this.lampPools = [];
+    this.lampLights = [];
+    this.windowMats = [];
+    this.zohoPulseTimer = 0;
+    this.birdScatterBoost = 0;
+    this.trainGroup = null;
+    this.trainX = -130;
+    this.trainSpeed = 19;
+    this.planeGroup = null;
+    this.planeProp = null;
+    this.planeContrails = [];
+    this.planeState = { active: false, timer: 4, pos: new THREE.Vector3(), dir: new THREE.Vector3(), dist: 0, maxDist: 340 };
+    this.campfireLight = null;
+    this.campfireEmbers = [];
+    this.fireworkParticles = [];
+    this.nextCheckpointIndex = 0;
+    this.lapActive = false;
+    this.lapStartTime = 0;
+    this.bestLapSeconds = Number(localStorage.getItem("avi_best_lap") || 0);
+    this.weatherMood = { id: "sunny", windStrength: 0.3, wetness: 0, nightFactor: 0, sunnyFactor: 1 };
     this.skyUniforms = null;
+    this.roadMat = new THREE.MeshStandardMaterial({
+      color: 0x162231,
+      roughness: 0.84,
+      metalness: 0.08,
+    });
     this.grassTufts = [];
     this.grassGrid = new Map();
     this.grassMesh = null;
@@ -128,6 +165,10 @@ export class CampusWorld {
     this.tireRutCount = 0;
     this.tireRutCursor = 0;
     this.lastRutPos = [new THREE.Vector2(999, 999), new THREE.Vector2(999, 999)];
+    this.skidMesh = null;
+    this.skidCount = 0;
+    this.skidCursor = 0;
+    this.lastSkidPos = [new THREE.Vector2(999, 999), new THREE.Vector2(999, 999)];
     this._dummy = new THREE.Object3D();
     this.goalTriggeredCooldown = 0;
     this.strikeCelebrated = false;
@@ -137,6 +178,7 @@ export class CampusWorld {
     this._buildGroundAndRoads();
     this._buildMountains();
     this._buildWaterPonds();
+    this._buildWaterfall();
     this._buildPerimeter();
     this._buildHeroMonument();
     this._buildZonePads();
@@ -151,7 +193,19 @@ export class CampusWorld {
     this._buildForestAndRocks();
     this._buildRoadSignposts();
     this._buildBirds();
+    this._buildNatureWildlife();
     this._buildMowableGrass();
+    this._buildSkidMarks();
+    this._buildCollectibleOrbs();
+    this._buildTimeTrialCheckpoints();
+    this._buildCampfireAndBridge();
+    this._buildTownBuildings();
+    this._buildRailwayAndTrain();
+    this._buildAeroplane();
+    this._buildTrafficCones();
+    this._buildStuntRings();
+    this._buildProductionMission();
+    this._buildFireworks();
   }
 
   _isOnGrass(x, z) {
@@ -160,20 +214,20 @@ export class CampusWorld {
 
     // Zone trigger pads
     for (const zone of Object.values(ZONES)) {
-      if (Math.hypot(x - zone.position.x, z - zone.position.z) < 5.4) return false;
+      if (Math.hypot(x - zone.position.x, z - zone.position.z) < 5.6) return false;
     }
 
-    // Radial roads (width 6.8 + curbs ~ 3.85 half-width)
+    // Radial roads
     for (const zone of Object.values(ZONES)) {
       if (zone.id === "hero") continue;
-      if (distToSegment(x, z, 0, 0, zone.position.x, zone.position.z) < 3.85) return false;
+      if (distToSegment(x, z, 0, 0, zone.position.x, zone.position.z) < 3.95) return false;
     }
 
-    // Outer loop roads (width 5.8 + curbs ~ 3.35 half-width)
+    // Outer loop roads
     for (const [aId, bId] of LOOP_SEGMENTS) {
       const a = ZONES[aId].position;
       const b = ZONES[bId].position;
-      if (distToSegment(x, z, a.x, a.z, b.x, b.z) < 3.35) return false;
+      if (distToSegment(x, z, a.x, a.z, b.x, b.z) < 3.45) return false;
     }
 
     // Water ponds & shorelines
@@ -184,21 +238,26 @@ export class CampusWorld {
     }
 
     // Bowling lane & boost/ramp pad
-    if (Math.abs(x - -22) < 3.2 && Math.abs(z - -36) < 9.5) return false;
-    if (Math.abs(x - -21) < 10 && Math.abs(z - 16) < 3.4) return false;
+    if (Math.abs(x - -34) < 3.2 && Math.abs(z - -56) < 9.5) return false;
+    if (Math.abs(x - -47) < 10 && Math.abs(z - 24) < 3.4) return false;
+
+    // Wooden stream bridge at (-22, 48)
+    if (Math.abs(x - -22) < 5.2 && Math.abs(z - 48) < 4.5) return false;
+    // Campfire clearing at (-86, 48)
+    if (Math.hypot(x - -86, z - 48) < 4.8) return false;
 
     return true;
   }
 
   _isClearForScenery(x, z, extraMargin = 0) {
     // Keep clear of spawn area
-    if (Math.hypot(x - 0, z - 10) < 9 + extraMargin) return false;
+    if (Math.hypot(x - 0, z - 10) < 10 + extraMargin) return false;
     // Keep clear of hero arch
-    if (Math.hypot(x - 0, z + 10) < 12 + extraMargin) return false;
+    if (Math.hypot(x - 0, z + 10) < 13 + extraMargin) return false;
 
     // Keep clear of all zones
     for (const zone of Object.values(ZONES)) {
-      if (Math.hypot(x - zone.position.x, z - zone.position.z) < 15.5 + extraMargin) {
+      if (Math.hypot(x - zone.position.x, z - zone.position.z) < 16.5 + extraMargin) {
         return false;
       }
     }
@@ -206,7 +265,7 @@ export class CampusWorld {
     // Keep clear of radial roads
     for (const zone of Object.values(ZONES)) {
       if (zone.id === "hero") continue;
-      if (distToSegment(x, z, 0, 0, zone.position.x, zone.position.z) < 6.4 + extraMargin) {
+      if (distToSegment(x, z, 0, 0, zone.position.x, zone.position.z) < 6.8 + extraMargin) {
         return false;
       }
     }
@@ -215,22 +274,40 @@ export class CampusWorld {
     for (const [aId, bId] of LOOP_SEGMENTS) {
       const a = ZONES[aId].position;
       const b = ZONES[bId].position;
-      if (distToSegment(x, z, a.x, a.z, b.x, b.z) < 6.2 + extraMargin) {
+      if (distToSegment(x, z, a.x, a.z, b.x, b.z) < 6.5 + extraMargin) {
         return false;
       }
     }
 
     // Keep clear of ponds (including shoreline buffer)
     for (const pond of PONDS) {
-      const nx = (x - pond.x) / (pond.rx + 3.0 + extraMargin);
-      const nz = (z - pond.z) / (pond.rz + 3.0 + extraMargin);
+      const nx = (x - pond.x) / (pond.rx + 3.2 + extraMargin);
+      const nz = (z - pond.z) / (pond.rz + 3.2 + extraMargin);
       if (nx * nx + nz * nz < 1.0) return false;
     }
 
     // Keep clear of bowling alley, ramp/boost, soccer pitch
-    if (Math.abs(x - -22) < 6.5 + extraMargin && Math.abs(z - -36) < 13 + extraMargin) return false;
-    if (Math.abs(x - -21) < 13 + extraMargin && Math.abs(z - 16) < 7 + extraMargin) return false;
-    if (Math.abs(x - 4) < 12 + extraMargin && Math.abs(z - 46) < 7.5 + extraMargin) return false;
+    if (Math.abs(x - -34) < 6.5 + extraMargin && Math.abs(z - -56) < 13 + extraMargin) return false;
+    if (Math.abs(x - -47) < 13 + extraMargin && Math.abs(z - 24) < 7 + extraMargin) return false;
+    if (Math.abs(x - 0) < 13 + extraMargin && Math.abs(z - 44) < 7.5 + extraMargin) return false;
+
+    // Wooden stream bridge, campfire, and railway viaduct strip (z = -38)
+    if (Math.abs(x - -22) < 5.2 + extraMargin && Math.abs(z - 48) < 4.5 + extraMargin) return false;
+    if (Math.hypot(x - -86, z - 48) < 5.5 + extraMargin) return false;
+    if (Math.abs(z - -38) < 5.5 + extraMargin) return false;
+
+    // Roadside buildings
+    const buildingSpots = [
+      [-18, 22],
+      [20, 18],
+      [-46, -6],
+      [46, -6],
+      [-34, 52],
+      [34, 52],
+    ];
+    for (const [bx, bz] of buildingSpots) {
+      if (Math.hypot(x - bx, z - bz) < 9.5 + extraMargin) return false;
+    }
 
     return true;
   }
@@ -276,7 +353,7 @@ export class CampusWorld {
 
   _buildSkyAndClouds() {
     // Atmospheric gradient sky dome
-    const skyGeo = new THREE.SphereGeometry(230, 32, 20);
+    const skyGeo = new THREE.SphereGeometry(330, 32, 20);
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
@@ -332,8 +409,8 @@ export class CampusWorld {
         group.add(puff);
       }
       const angle = (i / 14) * Math.PI * 2;
-      const dist = 45 + rand() * 75;
-      group.position.set(Math.cos(angle) * dist, 28 + rand() * 10, Math.sin(angle) * dist);
+      const dist = 55 + rand() * 110;
+      group.position.set(Math.cos(angle) * dist, 30 + rand() * 10, Math.sin(angle) * dist);
       this.scene.add(group);
       this.clouds.push({ mesh: group, speed: 0.6 + rand() * 0.9, baseX: group.position.x });
     }
@@ -345,11 +422,7 @@ export class CampusWorld {
     const len = Math.hypot(dx, dz);
     const angle = Math.atan2(dx, dz);
 
-    const roadMat = new THREE.MeshStandardMaterial({
-      color: 0x162231,
-      roughness: 0.84,
-      metalness: 0.08,
-    });
+    const roadMat = this.roadMat;
     const curbMat = new THREE.MeshStandardMaterial({
       color: 0x334155,
       roughness: 0.75,
@@ -391,15 +464,26 @@ export class CampusWorld {
 
     this.scene.add(group);
 
-    // Roadside street lamps along long roads
+    // Roadside street lamps with warm road light pools & illumination
     if (len > 28) {
+      if (!this._lampPoolTex) {
+        this._lampPoolTex = makeCanvasTexture(128, 128, (ctx, w, h) => {
+          const g = ctx.createRadialGradient(w / 2, h / 2, 4, w / 2, h / 2, w / 2);
+          g.addColorStop(0, "rgba(254, 240, 138, 0.92)");
+          g.addColorStop(0.45, "rgba(245, 158, 11, 0.35)");
+          g.addColorStop(1, "rgba(245, 158, 11, 0)");
+          ctx.fillStyle = g;
+          ctx.fillRect(0, 0, w, h);
+        });
+      }
+
       const lampPostMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.5 });
       const bulbMat = new THREE.MeshStandardMaterial({
         color: 0xfef3c7,
         emissive: 0xf59e0b,
-        emissiveIntensity: 1.4,
+        emissiveIntensity: 1.6,
       });
-      const lampSteps = Math.floor(len / 26);
+      const lampSteps = Math.floor(len / 28);
       for (let s = 1; s <= lampSteps; s++) {
         const t = s / (lampSteps + 1);
         const side = s % 2 === 0 ? 1 : -1;
@@ -408,19 +492,95 @@ export class CampusWorld {
         if (!this._isClearForScenery(lx, lz, -3.2)) continue;
 
         const lamp = new THREE.Group();
-        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 4.2, 8), lampPostMat);
-        pole.position.y = 2.1;
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 4.4, 8), lampPostMat);
+        pole.position.y = 2.2;
         pole.castShadow = true;
-        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.1, 0.1), lampPostMat);
-        arm.position.set(-side * 0.4, 4.15, 0);
-        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 8), bulbMat);
-        bulb.position.set(-side * 0.78, 4.02, 0);
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.1, 0.1), lampPostMat);
+        arm.position.set(-side * 0.42, 4.35, 0);
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), bulbMat);
+        bulb.position.set(-side * 0.82, 4.2, 0);
         lamp.add(pole, arm, bulb);
         lamp.position.set(lx, 0, lz);
         lamp.rotation.y = -angle;
         this.scene.add(lamp);
+
+        // Glowing light pool directly on the asphalt under the lamp
+        const poolX = ax + dx * t + Math.cos(angle) * side * (width * 0.25);
+        const poolZ = az + dz * t - Math.sin(angle) * side * (width * 0.25);
+        const poolMat = new THREE.MeshBasicMaterial({
+          map: this._lampPoolTex,
+          transparent: true,
+          opacity: 0.25,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        });
+        const pool = new THREE.Mesh(new THREE.PlaneGeometry(10.5, 10.5), poolMat);
+        pool.rotation.x = -Math.PI / 2;
+        pool.position.set(poolX, 0.032, poolZ);
+        this.scene.add(pool);
+        this.lampPools.push(poolMat);
+
+        // Real PointLight on alternating lamps so cars & curbs pick up warm light
+        if (s % 2 === 1 && this.lampLights.length < 14) {
+          const pLight = new THREE.PointLight(0xfbbf24, 9, 20, 1.4);
+          pLight.position.set(poolX, 4.0, poolZ);
+          this.scene.add(pLight);
+          this.lampLights.push(pLight);
+        }
       }
     }
+  }
+
+  _buildRoadBridge(bx, bz, rotY, length = 22, width = 7.4) {
+    const deckMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.72 });
+    const railMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.78 });
+    const glowMat = new THREE.MeshStandardMaterial({
+      color: 0xfef08a,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 1.1,
+    });
+
+    // Raised bridge deck (top y = 0.24) + gentle approach ramps on both ends
+    this._addStaticBox(bx, 0.08, bz, width, 0.32, length, deckMat, rotY);
+    const rampOffset = length / 2 + 1.8;
+    [-1, 1].forEach((dir) => {
+      const rx = bx + Math.sin(rotY) * rampOffset * dir;
+      const rz = bz + Math.cos(rotY) * rampOffset * dir;
+      const rampMesh = new THREE.Mesh(new THREE.BoxGeometry(width, 0.22, 4.2), deckMat);
+      rampMesh.position.set(rx, 0.02, rz);
+      rampMesh.rotation.order = "YXZ";
+      rampMesh.rotation.y = rotY;
+      rampMesh.rotation.x = dir * 0.08;
+      rampMesh.receiveShadow = true;
+      this.scene.add(rampMesh);
+
+      const rb = new CANNON.Body({ mass: 0 });
+      rb.addShape(new CANNON.Box(new CANNON.Vec3(width / 2, 0.11, 2.1)));
+      rb.position.set(rx, 0.02, rz);
+      const q = new THREE.Quaternion().setFromEuler(rampMesh.rotation);
+      rb.quaternion.set(q.x, q.y, q.z, q.w);
+      this.world.addBody(rb);
+    });
+
+    // Side guardrails + warm glowing bridge posts
+    const halfW = width / 2 - 0.15;
+    [-halfW, halfW].forEach((sideX) => {
+      const rx = bx + Math.cos(rotY) * sideX;
+      const rz = bz - Math.sin(rotY) * sideX;
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.75, length - 1.5), railMat);
+      rail.position.set(rx, 0.65, rz);
+      rail.rotation.y = rotY;
+      rail.castShadow = true;
+      this.scene.add(rail);
+
+      for (let p = -length / 2 + 2; p <= length / 2 - 2; p += 5.5) {
+        const px = rx + Math.sin(rotY) * p;
+        const pz = rz + Math.cos(rotY) * p;
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.24, 0.38), glowMat);
+        cap.position.set(px, 1.15, pz);
+        this.scene.add(cap);
+      }
+    });
   }
 
   _buildGroundAndRoads() {
@@ -462,10 +622,10 @@ export class CampusWorld {
     });
     turfTex.wrapS = THREE.RepeatWrapping;
     turfTex.wrapT = THREE.RepeatWrapping;
-    turfTex.repeat.set(22, 22);
+    turfTex.repeat.set(34, 34);
 
     const groundMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(280, 280),
+      new THREE.PlaneGeometry(420, 420),
       new THREE.MeshStandardMaterial({
         map: turfTex,
         roughness: 0.94,
@@ -477,11 +637,7 @@ export class CampusWorld {
     this.scene.add(groundMesh);
 
     // Central roundabout
-    const roadMat = new THREE.MeshStandardMaterial({
-      color: 0x162231,
-      roughness: 0.85,
-      metalness: 0.08,
-    });
+    const roadMat = this.roadMat;
     const centerDisc = new THREE.Mesh(new THREE.CircleGeometry(15.2, 48), roadMat);
     centerDisc.rotation.x = -Math.PI / 2;
     centerDisc.position.y = 0.015;
@@ -513,6 +669,15 @@ export class CampusWorld {
       const b = ZONES[bId].position;
       this._buildRoadSegment(a.x, a.z, b.x, b.z, 5.8);
     });
+
+    // Drivable road bridges spanning over West Lake, East Lake, and South Pond!
+    const impactAngle = Math.atan2(ZONES.impact.position.x, ZONES.impact.position.z);
+    this._buildRoadBridge(-28, -26, impactAngle, 24, 7.6);
+
+    const expAngle = Math.atan2(ZONES.experience.position.x, ZONES.experience.position.z);
+    this._buildRoadBridge(29, -26, expAngle, 24, 7.6);
+
+    this._buildRoadBridge(0, 72, Math.PI / 2, 22, 6.8);
   }
 
   _buildMountains() {
@@ -525,15 +690,15 @@ export class CampusWorld {
       flatShading: true,
     });
 
-    const peakCount = 34;
+    const peakCount = 42;
     for (let i = 0; i < peakCount; i++) {
       const angle = (i / peakCount) * Math.PI * 2 + (rand() - 0.5) * 0.08;
-      const dist = 104 + rand() * 34;
+      const dist = 152 + rand() * 44;
       const mx = Math.cos(angle) * dist;
       const mz = Math.sin(angle) * dist;
 
-      const radius = 14 + rand() * 14;
-      const height = 18 + rand() * 24;
+      const radius = 18 + rand() * 16;
+      const height = 22 + rand() * 28;
       const sides = 5 + Math.floor(rand() * 3);
 
       const mtnMat = new THREE.MeshStandardMaterial({
@@ -706,6 +871,47 @@ export class CampusWorld {
     });
   }
 
+  _buildWaterfall() {
+    // Rocky cliff waterfall pouring into North Lake from the north bank (0, -87)
+    const wx = 0;
+    const wz = -87.5;
+    const cliffMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9, flatShading: true });
+    const mossMat = new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.85, flatShading: true });
+
+    [
+      [-3.5, 3.6, 0, 5.2, 7.2, 4.4],
+      [3.5, 3.3, 0.2, 4.8, 6.6, 4.2],
+      [0, 3.8, -1.6, 6.5, 7.8, 3.4],
+    ].forEach(([ox, oy, oz, sx, sy, sz], i) => {
+      const rock = this._addStaticBox(wx + ox, oy, wz + oz, sx, sy, sz, i === 2 ? mossMat : cliffMat);
+      rock.mesh.rotation.y = (i - 1) * 0.18;
+    });
+
+    // Cascading water stream ribbon
+    const fallMat = new THREE.MeshStandardMaterial({
+      color: 0x7dd3fc,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.55,
+      transparent: true,
+      opacity: 0.82,
+      roughness: 0.15,
+    });
+    const stream = new THREE.Mesh(new THREE.BoxGeometry(3.2, 7.2, 0.55), fallMat);
+    stream.position.set(wx, 3.5, wz + 1.0);
+    stream.rotation.x = 0.14;
+    this.scene.add(stream);
+
+    // Animated falling splash droplets & mist at the base
+    const mistMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.65 });
+    const dropGeo = new THREE.SphereGeometry(0.32, 8, 8);
+    for (let i = 0; i < 16; i++) {
+      const m = new THREE.Mesh(dropGeo, mistMat);
+      m.position.set(wx + (Math.random() - 0.5) * 3.4, 0.4 + Math.random() * 6.5, wz + 1.4 + Math.random() * 1.4);
+      this.scene.add(m);
+      this.waterfallDrops.push({ mesh: m, phase: Math.random() * 5, speed: 2.5 + Math.random() * 2.5 });
+    }
+  }
+
   _buildPerimeter() {
     const postMat = new THREE.MeshStandardMaterial({
       color: 0x1e293b,
@@ -718,8 +924,8 @@ export class CampusWorld {
       emissiveIntensity: 0.8,
     });
 
-    const bound = 88;
-    for (let p = -bound; p <= bound; p += 16) {
+    const bound = 136;
+    for (let p = -bound; p <= bound; p += 20) {
       [
         [p, -bound],
         [p, bound],
@@ -948,8 +1154,8 @@ export class CampusWorld {
   }
 
   _buildBowlingAlley() {
-    const bx = -22;
-    const bz = -36;
+    const bx = -34;
+    const bz = -56;
 
     const laneMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 });
     const lane = new THREE.Mesh(new THREE.PlaneGeometry(5.5, 18), laneMat);
@@ -1031,13 +1237,14 @@ export class CampusWorld {
     const towerMat = new THREE.MeshStandardMaterial({ color: 0x0f2537, roughness: 0.4, metalness: 0.3 });
     this._addStaticBox(cx + 8, 5.5, cz - 7, 5.2, 11, 5.2, towerMat);
 
-    const ledMat = new THREE.MeshStandardMaterial({
-      color: 0x2dd4bf,
-      emissive: 0x2dd4bf,
-      emissiveIntensity: 0.9,
-    });
     for (let y = 2; y <= 9; y += 2.2) {
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(5.35, 0.22, 5.35), ledMat);
+      const mat = new THREE.MeshStandardMaterial({
+        color: 0x2dd4bf,
+        emissive: 0x2dd4bf,
+        emissiveIntensity: 0.9,
+      });
+      this.zohoLedMats.push(mat);
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(5.35, 0.22, 5.35), mat);
       strip.position.set(cx + 8, y, cz - 7);
       this.scene.add(strip);
     }
@@ -1142,15 +1349,77 @@ export class CampusWorld {
     this._addStaticBox(cx + 10, 3.2, cz, 0.6, 3.6, 9.6, signMat);
 
     const cards = [
-      { code: "P01 · E-Commerce", sub: "Spring Boot + Vue + Docker", zOff: -8, color: "#a78bfa" },
-      { code: "P02 · macOS / iOS", sub: "Dual-Shell Portfolio", zOff: 0, color: "#38bdf8" },
-      { code: "P03 · Corona Tracker", sub: "Chart.js + PHP Live Data", zOff: 8, color: "#2dd4bf" },
+      { code: "P01 · E-Commerce", sub: "Spring Boot + Vue + Docker", zOff: -8, color: "#a78bfa", type: "ecom" },
+      { code: "P02 · macOS / iOS", sub: "Dual-Shell Portfolio", zOff: 0, color: "#38bdf8", type: "macos" },
+      { code: "P03 · Corona Tracker", sub: "Chart.js + PHP Live Data", zOff: 8, color: "#2dd4bf", type: "chart" },
     ];
     cards.forEach((c, i) => {
-      const mat = new THREE.MeshStandardMaterial({
-        map: createSignTexture(c.code, c.sub, c.color),
+      const screenTex = makeCanvasTexture(512, 320, (ctx, w, h) => {
+        ctx.fillStyle = "#08121f";
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = c.color;
+        ctx.lineWidth = 8;
+        ctx.strokeRect(8, 8, w - 16, h - 16);
+
+        // Drive-in cinema header
+        ctx.fillStyle = "#0f1e30";
+        ctx.fillRect(20, 20, w - 40, 68);
+        ctx.fillStyle = c.color;
+        ctx.font = "bold 28px Outfit, system-ui, sans-serif";
+        ctx.fillText(c.code, 34, 52);
+        ctx.fillStyle = "#94a3b8";
+        ctx.font = "600 18px Outfit, system-ui, sans-serif";
+        ctx.fillText(c.sub, 34, 78);
+
+        // UI Mockup artwork inside drive-in screen
+        if (c.type === "ecom") {
+          for (let col = 0; col < 3; col++) {
+            ctx.fillStyle = "#162a42";
+            ctx.fillRect(28 + col * 155, 108, 138, 140);
+            ctx.fillStyle = c.color;
+            ctx.fillRect(40 + col * 155, 122, 114, 74);
+            ctx.fillStyle = "#f8fafc";
+            ctx.fillRect(40 + col * 155, 208, 76, 12);
+            ctx.fillStyle = "#f59e0b";
+            ctx.fillRect(40 + col * 155, 228, 52, 10);
+          }
+          ctx.fillStyle = "#2dd4bf";
+          ctx.fillRect(28, 266, w - 56, 28);
+        } else if (c.type === "macos") {
+          ctx.fillStyle = "#12263d";
+          ctx.fillRect(42, 108, w - 84, 152);
+          ["#ef4444", "#f59e0b", "#22c55e"].forEach((dot, d) => {
+            ctx.fillStyle = dot;
+            ctx.beginPath();
+            ctx.arc(62 + d * 18, 124, 5, 0, Math.PI * 2);
+            ctx.fill();
+          });
+          ctx.fillStyle = "#38bdf8";
+          ctx.fillRect(62, 145, 120, 96);
+          ctx.fillStyle = "#1e3a5f";
+          ctx.fillRect(198, 145, 245, 96);
+          // Dock bar
+          ctx.fillStyle = "rgba(255,255,255,0.16)";
+          ctx.fillRect(120, 272, w - 240, 22);
+        } else {
+          ctx.strokeStyle = "#2dd4bf";
+          ctx.lineWidth = 5;
+          ctx.beginPath();
+          const pts = [260, 230, 185, 130, 165, 195, 225, 250];
+          pts.forEach((py, idx) => {
+            const px = 42 + idx * 60;
+            if (idx === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          });
+          ctx.stroke();
+          ctx.fillStyle = "#fb7185";
+          ctx.font = "bold 24px Outfit, system-ui, sans-serif";
+          ctx.fillText("LIVE COVID STATS · MADURAI", 44, 132);
+        }
       });
-      this._addStaticBox(cx + 8, 2.2, cz + c.zOff, 1.4, 3.6, 5.4, mat);
+
+      const mat = new THREE.MeshStandardMaterial({ map: screenTex, emissive: 0x0b1622, emissiveIntensity: 0.35 });
+      this._addStaticBox(cx + 8, 2.5, cz + c.zOff, 1.4, 4.1, 6.2, mat);
 
       const orb = new THREE.Mesh(
         new THREE.TorusKnotGeometry(0.55, 0.16, 48, 8),
@@ -1160,9 +1429,9 @@ export class CampusWorld {
           emissiveIntensity: 0.55,
         })
       );
-      orb.position.set(cx + 8, 5.1, cz + c.zOff);
+      orb.position.set(cx + 8, 5.5, cz + c.zOff);
       this.scene.add(orb);
-      this.animatedItems.push({ mesh: orb, baseY: 5.1, phase: i * 1.1, spin: 1.5 });
+      this.animatedItems.push({ mesh: orb, baseY: 5.5, phase: i * 1.1, spin: 1.5 });
     });
   }
 
@@ -1229,11 +1498,29 @@ export class CampusWorld {
     beacon.position.set(cx + 8, 7.8, cz + 6);
     this.scene.add(beacon);
     this.animatedItems.push({ mesh: beacon, baseY: 7.8, phase: 0.2, spin: 0.8 });
+
+    // Recruiter AI Assistant Kiosk (links to rag-portfolio)
+    const aiSignMat = new THREE.MeshStandardMaterial({
+      map: createSignTexture("ASK AVINASH AI", "Interview my RAG Portfolio → Hire Fit?", "#38bdf8"),
+    });
+    this._addStaticBox(cx - 8.5, 2.3, cz + 6.5, 5.2, 3.0, 0.7, aiSignMat, 0.38);
+    const aiHolo = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.85, 0),
+      new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: 0x0ea5e9,
+        emissiveIntensity: 1.15,
+        wireframe: true,
+      })
+    );
+    aiHolo.position.set(cx - 8.5, 4.9, cz + 6.5);
+    this.scene.add(aiHolo);
+    this.animatedItems.push({ mesh: aiHolo, baseY: 4.9, phase: 0.4, spin: 1.8 });
   }
 
   _buildSoccerMiniGame() {
-    const gx = 4;
-    const gz = 46;
+    const gx = 0;
+    const gz = 44;
 
     const frameMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
     this._addStaticBox(gx + 6, 1.6, gz - 3.2, 0.35, 3.2, 0.35, frameMat);
@@ -1298,10 +1585,10 @@ export class CampusWorld {
     let placedTrees = 0;
     let attempts = 0;
 
-    while (placedTrees < 92 && attempts < 700) {
+    while (placedTrees < 145 && attempts < 1100) {
       attempts++;
-      const x = (rand() - 0.5) * 168;
-      const z = (rand() - 0.5) * 168;
+      const x = (rand() - 0.5) * 264;
+      const z = (rand() - 0.5) * 264;
       if (!this._isClearForScenery(x, z, 0.5)) continue;
 
       placedTrees++;
@@ -1352,9 +1639,10 @@ export class CampusWorld {
       tree.scale.setScalar(scale);
       tree.rotation.y = rand() * Math.PI * 2;
       this.scene.add(tree);
+      this.treeSwings.push({ mesh: tree, baseRotY: tree.rotation.y, phase: rand() * Math.PI * 2 });
 
       // Physics trunk collider for trees inside drivable campus bounds
-      if (Math.abs(x) < 84 && Math.abs(z) < 84) {
+      if (Math.abs(x) < 130 && Math.abs(z) < 130) {
         const body = new CANNON.Body({ mass: 0 });
         body.addShape(new CANNON.Cylinder(0.42 * scale, 0.42 * scale, 2.6, 8));
         body.position.set(x, 1.3, z);
@@ -1363,9 +1651,9 @@ export class CampusWorld {
     }
 
     // Forest bushes & decorative rock clusters
-    for (let i = 0; i < 40; i++) {
-      const x = (rand() - 0.5) * 160;
-      const z = (rand() - 0.5) * 160;
+    for (let i = 0; i < 64; i++) {
+      const x = (rand() - 0.5) * 252;
+      const z = (rand() - 0.5) * 252;
       if (!this._isClearForScenery(x, z, 0.2)) continue;
 
       if (i % 2 === 0) {
@@ -1461,12 +1749,12 @@ export class CampusWorld {
         mesh: bird,
         leftWing: leftWingPivot,
         rightWing: rightWingPivot,
-        radiusX: 28 + flock * 22 + rand() * 14,
-        radiusZ: 24 + flock * 18 + rand() * 14,
-        centerX: flock === 0 ? -8 : 12,
-        centerZ: flock === 0 ? -10 : 14,
-        altitude: 13 + rand() * 9,
-        speed: (0.14 + flock * 0.04) * (flock === 0 ? 1 : -1),
+        radiusX: 38 + flock * 28 + rand() * 18,
+        radiusZ: 34 + flock * 22 + rand() * 18,
+        centerX: flock === 0 ? -10 : 14,
+        centerZ: flock === 0 ? -12 : 16,
+        altitude: 14 + rand() * 9,
+        speed: (0.12 + flock * 0.03) * (flock === 0 ? 1 : -1),
         angleOffset: memberOffset * 0.14 + flock * 2.2,
         flapSpeed: 7.5 + rand() * 2.5,
         flapPhase: rand() * Math.PI * 2,
@@ -1476,7 +1764,7 @@ export class CampusWorld {
 
   _buildMowableGrass() {
     const rand = seededRand(2026);
-    const maxTufts = 1900;
+    const maxTufts = 2500;
 
     // Crossed blade tuft geometry
     const bladeGeo = new THREE.ConeGeometry(0.16, 0.72, 4);
@@ -1494,10 +1782,10 @@ export class CampusWorld {
     let attempts = 0;
     const cellSize = 4;
 
-    while (count < maxTufts && attempts < 9000) {
+    while (count < maxTufts && attempts < 14000) {
       attempts++;
-      const x = (rand() - 0.5) * 168;
-      const z = (rand() - 0.5) * 168;
+      const x = (rand() - 0.5) * 252;
+      const z = (rand() - 0.5) * 252;
       if (!this._isOnGrass(x, z)) continue;
 
       const rotY = rand() * Math.PI * 2;
@@ -1608,6 +1896,644 @@ export class CampusWorld {
     }
   }
 
+  _buildNatureWildlife() {
+    const rand = seededRand(616);
+
+    // Wildflower patches scattered on meadows
+    const flowerColors = [0xf472b6, 0xfbbf24, 0x38bdf8, 0xc084fc];
+    const flowerGeo = new THREE.DodecahedronGeometry(0.18, 0);
+    for (let i = 0; i < 65; i++) {
+      const fx = (rand() - 0.5) * 140;
+      const fz = (rand() - 0.5) * 140;
+      if (!this._isOnGrass(fx, fz)) continue;
+      const mat = new THREE.MeshStandardMaterial({
+        color: flowerColors[i % flowerColors.length],
+        emissive: flowerColors[i % flowerColors.length],
+        emissiveIntensity: 0.2,
+      });
+      const flower = new THREE.Mesh(flowerGeo, mat);
+      flower.position.set(fx, 0.22, fz);
+      this.scene.add(flower);
+    }
+
+    // Swimming koi fish in ponds
+    const koiMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
+    const koiGeo = new THREE.BoxGeometry(0.42, 0.08, 0.16);
+    PONDS.forEach((pond, pIdx) => {
+      for (let k = 0; k < 4; k++) {
+        const fish = new THREE.Mesh(koiGeo, koiMat);
+        fish.position.set(pond.x, 0.05, pond.z);
+        this.scene.add(fish);
+        this.koiFish.push({
+          mesh: fish,
+          pond,
+          rx: pond.rx * (0.35 + k * 0.11),
+          rz: pond.rz * (0.35 + k * 0.11),
+          speed: (0.45 + k * 0.12) * (k % 2 === 0 ? 1 : -1),
+          phase: pIdx * 1.5 + k * 1.7,
+        });
+      }
+    });
+
+    // Fluttering butterflies (active during Sunny / Sunset)
+    const bColors = [0xfde047, 0xf472b6, 0x38bdf8, 0x34d399];
+    const wingGeo = new THREE.PlaneGeometry(0.24, 0.18);
+    for (let i = 0; i < 16; i++) {
+      const grp = new THREE.Group();
+      const mat = new THREE.MeshBasicMaterial({ color: bColors[i % bColors.length], side: THREE.DoubleSide });
+      const wl = new THREE.Mesh(wingGeo, mat);
+      wl.position.x = 0.12;
+      const wr = new THREE.Mesh(wingGeo, mat);
+      wr.position.x = -0.12;
+      grp.add(wl, wr);
+      const bx = (rand() - 0.5) * 90;
+      const bz = (rand() - 0.5) * 90;
+      grp.position.set(bx, 1.4, bz);
+      this.scene.add(grp);
+      this.butterflies.push({
+        mesh: grp,
+        wl,
+        wr,
+        cx: bx,
+        cz: bz,
+        radius: 2.2 + rand() * 3.5,
+        speed: 0.9 + rand() * 0.8,
+        phase: rand() * Math.PI * 2,
+      });
+    }
+
+    // Glowing fireflies near ponds & forest (active during Sunset / Storm / Night)
+    this.fireflyCount = 65;
+    const fPos = new Float32Array(this.fireflyCount * 3);
+    this.fireflySeeds = [];
+    for (let i = 0; i < this.fireflyCount; i++) {
+      const pond = PONDS[i % PONDS.length];
+      const angle = rand() * Math.PI * 2;
+      const rad = 4 + rand() * 14;
+      const x = pond.x + Math.cos(angle) * rad;
+      const z = pond.z + Math.sin(angle) * rad;
+      const y = 0.8 + rand() * 2.4;
+      fPos[i * 3] = x;
+      fPos[i * 3 + 1] = y;
+      fPos[i * 3 + 2] = z;
+      this.fireflySeeds.push({ x, y, z, phase: rand() * Math.PI * 2 });
+    }
+    const fGeo = new THREE.BufferGeometry();
+    fGeo.setAttribute("position", new THREE.BufferAttribute(fPos, 3));
+    this.fireflyMat = new THREE.PointsMaterial({
+      color: 0xd9f99d,
+      size: 0.42,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.fireflyPoints = new THREE.Points(fGeo, this.fireflyMat);
+    this.scene.add(this.fireflyPoints);
+  }
+
+  _buildSkidMarks() {
+    const maxSkids = 450;
+    const skidGeo = new THREE.PlaneGeometry(0.45, 0.85);
+    skidGeo.rotateX(-Math.PI / 2);
+    const skidMat = new THREE.MeshBasicMaterial({
+      color: 0x090d14,
+      transparent: true,
+      opacity: 0.65,
+      depthWrite: false,
+    });
+    this.skidMesh = new THREE.InstancedMesh(skidGeo, skidMat, maxSkids);
+    this.skidMesh.count = 0;
+    this.scene.add(this.skidMesh);
+  }
+
+  _stampDriftSkid(car, isDrifting) {
+    if (!this.skidMesh || !isDrifting || car.chassisBody.position.y > 1.35 || car.speedKmh < 12) return;
+    const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(car.carGroup.quaternion);
+    const yaw = Math.atan2(fwd.x, fwd.z);
+    let changed = false;
+
+    for (let r = 0; r < 2; r++) {
+      const wp = car.wheelMeshes[2 + r].position;
+      if (this._isOnGrass(wp.x, wp.z)) continue;
+      const prev = this.lastSkidPos[r];
+      if (Math.hypot(wp.x - prev.x, wp.z - prev.y) >= 0.55) {
+        prev.set(wp.x, wp.z);
+        this._dummy.position.set(wp.x, 0.025, wp.z);
+        this._dummy.rotation.set(0, yaw, 0);
+        this._dummy.scale.set(1, 1, 1);
+        this._dummy.updateMatrix();
+        this.skidMesh.setMatrixAt(this.skidCursor, this._dummy.matrix);
+        this.skidCursor = (this.skidCursor + 1) % 450;
+        if (this.skidCount < 450) this.skidCount++;
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.skidMesh.count = this.skidCount;
+      this.skidMesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  _buildCollectibleOrbs() {
+    const spots = [
+      [0, -70, "Pier Vista"],
+      [-52, 24, "Ramp Apex"],
+      [-28, -26, "West Bridge"],
+      [29, -26, "East Bridge"],
+      [0, -83, "Waterfall Mist"],
+      [-86, -18, "Forest Clearing"],
+      [88, -18, "Zoho Backlot"],
+      [0, 44, "Midfield Pitch"],
+      [-76, 56, "South Woods"],
+      [76, 56, "Pit-Stop Trail"],
+    ];
+
+    const orbGeo = new THREE.OctahedronGeometry(0.7, 0);
+    const ringGeo = new THREE.TorusGeometry(1.05, 0.08, 8, 24);
+    const orbMat = new THREE.MeshStandardMaterial({
+      color: 0xfbbf24,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.9,
+      metalness: 0.5,
+      roughness: 0.2,
+    });
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.65 });
+
+    spots.forEach(([x, z, label], idx) => {
+      const grp = new THREE.Group();
+      const gem = new THREE.Mesh(orbGeo, orbMat);
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      ring.rotation.x = Math.PI / 2;
+      grp.add(gem, ring);
+      const y = idx === 1 ? 2.4 : 1.45;
+      grp.position.set(x, y, z);
+      this.scene.add(grp);
+      this.orbs.push({ mesh: grp, x, y, z, label, collected: false, phase: idx * 0.7 });
+    });
+  }
+
+  _buildTimeTrialCheckpoints() {
+    const gates = [
+      { x: 0, z: -52, rotY: Math.PI / 2, label: "START / FINISH" },
+      { x: 66, z: -14, rotY: 0.1, label: "CP 2" },
+      { x: 62, z: 48, rotY: -0.35, label: "CP 3" },
+      { x: 0, z: 72, rotY: Math.PI / 2, label: "CP 4" },
+      { x: -62, z: 48, rotY: 0.35, label: "CP 5" },
+    ];
+
+    gates.forEach((g, idx) => {
+      const grp = new THREE.Group();
+      const mat = new THREE.MeshBasicMaterial({
+        color: idx === 0 ? 0xf59e0b : 0x38bdf8,
+        transparent: true,
+        opacity: idx === 0 ? 0.65 : 0.28,
+        side: THREE.DoubleSide,
+      });
+      const arch = new THREE.Mesh(new THREE.TorusGeometry(4.4, 0.22, 8, 28, Math.PI), mat);
+      grp.add(arch);
+      grp.position.set(g.x, 0.1, g.z);
+      grp.rotation.y = g.rotY;
+      this.scene.add(grp);
+      this.checkpoints.push({ ...g, mesh: arch, mat });
+    });
+  }
+
+  _buildFireworks() {
+    const geo = new THREE.SphereGeometry(0.24, 6, 6);
+    const palette = [0xf43f5e, 0xfbbf24, 0x2dd4bf, 0x38bdf8, 0xa78bfa];
+    for (let i = 0; i < 45; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: palette[i % palette.length],
+        transparent: true,
+        opacity: 0,
+      });
+      const m = new THREE.Mesh(geo, mat);
+      m.visible = false;
+      this.scene.add(m);
+      this.fireworkParticles.push({ mesh: m, vel: new THREE.Vector3(), life: 0 });
+    }
+  }
+
+  triggerFireworks(x = 0, y = 12, z = -10) {
+    for (const f of this.fireworkParticles) {
+      f.mesh.position.set(x, y, z);
+      f.mesh.visible = true;
+      f.mesh.material.opacity = 1;
+      f.life = 1.6 + Math.random() * 0.6;
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.random() * Math.PI;
+      const spd = 7 + Math.random() * 11;
+      f.vel.set(
+        Math.sin(phi) * Math.cos(theta) * spd,
+        Math.cos(phi) * spd + 4,
+        Math.sin(phi) * Math.sin(theta) * spd
+      );
+    }
+  }
+
+  setWeatherEffects(mood) {
+    this.weatherMood = mood;
+    if (this.roadMat) {
+      this.roadMat.roughness = THREE.MathUtils.lerp(0.84, 0.22, mood.wetness || 0);
+      this.roadMat.metalness = THREE.MathUtils.lerp(0.08, 0.42, mood.wetness || 0);
+    }
+    const night = mood.nightFactor || 0;
+    for (const poolMat of this.lampPools) {
+      poolMat.opacity = 0.22 + night * 0.48;
+    }
+    for (const pLight of this.lampLights) {
+      pLight.intensity = 6 + night * 14;
+    }
+    for (const wMat of this.windowMats) {
+      wMat.emissiveIntensity = 0.35 + night * 1.1;
+    }
+  }
+
+  getCollectedOrbsCount() {
+    return this.orbs.filter((o) => o.collected).length;
+  }
+
+  getMowedCount() {
+    let c = 0;
+    for (let i = 0; i < this.grassTufts.length; i++) {
+      if (!this.grassTufts[i].alive) c++;
+    }
+    return c;
+  }
+
+  getWaterfallProximity(pos) {
+    const dist = Math.hypot(pos.x - 0, pos.z - -82);
+    return Math.max(0, Math.min(1, 1 - (dist - 8) / 32));
+  }
+
+  triggerHonkEasterEggs(car) {
+    this.birdScatterBoost = 2.6;
+    const cp = car.chassisBody.position;
+    // Zoho Data Center LED pulse
+    if (Math.hypot(cp.x - ZONES.experience.position.x, cp.z - ZONES.experience.position.z) < 20) {
+      this.zohoPulseTimer = 1.6;
+      this.onEvent("zohoSync");
+    }
+    // Ask AI Kiosk at Contact Pit-Stop (cx=50, cz=72 -> kiosk at 41.5, 78.5)
+    if (Math.hypot(cp.x - 41.5, cp.z - 78.5) < 13) {
+      this.onEvent("openRagAI");
+    }
+    // Express Train overhead greeting
+    if (Math.abs(cp.z - -38) < 20) {
+      this.onEvent("trainHonk");
+    }
+  }
+
+  _buildCampfireAndBridge() {
+    // Forest campfire clearing at (-86, 48)
+    const fx = -86;
+    const fz = 48;
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.9, flatShading: true });
+    const logMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.9 });
+
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 8) * Math.PI * 2;
+      const stone = new THREE.Mesh(new THREE.DodecahedronGeometry(0.32, 0), rockMat);
+      stone.position.set(fx + Math.cos(ang) * 1.15, 0.2, fz + Math.sin(ang) * 1.15);
+      this.scene.add(stone);
+    }
+    for (let i = 0; i < 3; i++) {
+      const log = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 1.5, 6), logMat);
+      log.position.set(fx, 0.22, fz);
+      log.rotation.z = Math.PI / 2;
+      log.rotation.y = (i / 3) * Math.PI;
+      this.scene.add(log);
+    }
+
+    const flame = new THREE.Mesh(
+      new THREE.ConeGeometry(0.45, 1.15, 7),
+      new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.9 })
+    );
+    flame.position.set(fx, 0.72, fz);
+    this.scene.add(flame);
+    this.animatedItems.push({ mesh: flame, baseY: 0.72, phase: 0.5, spin: 3.5 });
+
+    this.campfireLight = new THREE.PointLight(0xfb923c, 6, 22, 1.4);
+    this.campfireLight.position.set(fx, 1.8, fz);
+    this.scene.add(this.campfireLight);
+
+    const emberMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+    const emberGeo = new THREE.SphereGeometry(0.08, 6, 6);
+    for (let i = 0; i < 12; i++) {
+      const e = new THREE.Mesh(emberGeo, emberMat);
+      e.position.set(fx + (Math.random() - 0.5) * 0.6, 0.6 + Math.random() * 2.5, fz + (Math.random() - 0.5) * 0.6);
+      this.scene.add(e);
+      this.campfireEmbers.push({ mesh: e, fx, fz, speed: 1.2 + Math.random() * 1.4, phase: Math.random() * 5 });
+    }
+
+    // Wooden stream bridge & creek at (-22, 48)
+    const bx = -22;
+    const bz = 48;
+    const creek = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.4, 13),
+      new THREE.MeshStandardMaterial({
+        color: 0x0ea5e9,
+        emissive: 0x0369a1,
+        emissiveIntensity: 0.3,
+        roughness: 0.15,
+        transparent: true,
+        opacity: 0.85,
+      })
+    );
+    creek.rotation.x = -Math.PI / 2;
+    creek.rotation.z = 0.55;
+    creek.position.set(bx, 0.03, bz);
+    this.scene.add(creek);
+
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8 });
+    this._addStaticBox(bx, 0.25, bz, 6.2, 0.26, 3.8, woodMat, 0.55);
+    [-1.7, 1.7].forEach((rz) => {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.55, 0.18), woodMat);
+      rail.position.set(
+        bx + Math.sin(0.55) * rz,
+        0.58,
+        bz + Math.cos(0.55) * rz
+      );
+      rail.rotation.y = 0.55;
+      rail.castShadow = true;
+      this.scene.add(rail);
+    });
+  }
+
+  _buildTownBuildings() {
+    const buildings = [
+      { x: -18, z: 22, w: 6.4, h: 5.5, d: 5.4, color: 0x1e293b, roof: 0xf59e0b, label: "JAVA CAFÉ" },
+      { x: 20, z: 18, w: 7.0, h: 7.2, d: 5.8, color: 0x0f2537, roof: 0x2dd4bf, label: "SPRING HUB" },
+      { x: -46, z: -6, w: 6.8, h: 6.0, d: 6.0, color: 0x1e293b, roof: 0x38bdf8, label: "CLOUD GARAGE" },
+      { x: 46, z: -6, w: 7.2, h: 8.4, d: 6.2, color: 0x162436, roof: 0xa78bfa, label: "KAFKA RELAY" },
+      { x: -34, z: 52, w: 7.8, h: 6.6, d: 5.8, color: 0x1f2937, roof: 0x34d399, label: "TCE DORMS" },
+      { x: 34, z: 52, w: 6.8, h: 6.2, d: 5.6, color: 0x1e293b, roof: 0xfb7185, label: "TECH LOUNGE" },
+    ];
+
+    buildings.forEach((b) => {
+      const wallMat = new THREE.MeshStandardMaterial({ color: b.color, roughness: 0.72 });
+      this._addStaticBox(b.x, b.h / 2, b.z, b.w, b.h, b.d, wallMat);
+
+      const roofMat = new THREE.MeshStandardMaterial({
+        color: b.roof,
+        roughness: 0.45,
+        emissive: b.roof,
+        emissiveIntensity: 0.16,
+      });
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(b.w + 0.6, 0.45, b.d + 0.6), roofMat);
+      roof.position.set(b.x, b.h + 0.22, b.z);
+      roof.castShadow = true;
+      this.scene.add(roof);
+
+      const winMat = new THREE.MeshStandardMaterial({
+        color: 0xfef3c7,
+        emissive: 0xf59e0b,
+        emissiveIntensity: 0.5,
+      });
+      this.windowMats.push(winMat);
+      for (let wy = 1.6; wy < b.h - 0.8; wy += 1.9) {
+        for (let wx = -b.w / 2 + 1.4; wx <= b.w / 2 - 1.4; wx += 2.0) {
+          const w1 = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.9, 0.12), winMat);
+          w1.position.set(b.x + wx, wy, b.z + b.d / 2 + 0.04);
+          const w2 = w1.clone();
+          w2.position.z = b.z - b.d / 2 - 0.04;
+          this.scene.add(w1, w2);
+        }
+      }
+
+      const sign = new THREE.Mesh(
+        new THREE.PlaneGeometry(b.w * 0.78, 1.15),
+        new THREE.MeshBasicMaterial({ map: createSignTexture(b.label, "Campus District", "#2dd4bf") })
+      );
+      sign.position.set(b.x, b.h - 0.8, b.z + b.d / 2 + 0.08);
+      this.scene.add(sign);
+    });
+  }
+
+  _buildRailwayAndTrain() {
+    // Elevated East-West Railway Viaduct Bridge at z = -38, y = 7.4m (cars drive freely underneath!)
+    const tz = -38;
+    const deckY = 7.4;
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85 });
+    const railMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.7, roughness: 0.3 });
+    const tieMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.9 });
+
+    // Viaduct deck & side parapet beams
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(278, 0.75, 4.4), stoneMat);
+    deck.position.set(0, deckY, tz);
+    deck.castShadow = true;
+    deck.receiveShadow = true;
+    this.scene.add(deck);
+
+    [-2.05, 2.05].forEach((oz) => {
+      const parapet = new THREE.Mesh(new THREE.BoxGeometry(278, 0.55, 0.3), stoneMat);
+      parapet.position.set(0, deckY + 0.5, tz + oz);
+      this.scene.add(parapet);
+    });
+
+    // Twin steel rails
+    [-0.9, 0.9].forEach((rz) => {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(278, 0.18, 0.14), railMat);
+      rail.position.set(0, deckY + 0.48, tz + rz);
+      this.scene.add(rail);
+    });
+
+    // Wooden sleepers every 2.5m
+    for (let x = -136; x <= 136; x += 2.6) {
+      const tie = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.1, 2.8), tieMat);
+      tie.position.set(x, deckY + 0.4, tz);
+      this.scene.add(tie);
+    }
+
+    // Viaduct support pillars placed cleanly off-road
+    const pillarXs = [-125, -98, -74, -50, -20, 0, 20, 50, 74, 98, 125];
+    pillarXs.forEach((px) => {
+      this._addStaticBox(px, deckY / 2, tz, 2.2, deckY, 2.2, stoneMat);
+    });
+
+    // Mountain tunnel portals at both ends
+    const portalMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.9 });
+    const darkMat = new THREE.MeshBasicMaterial({ color: 0x020617 });
+    [-136, 136].forEach((px) => {
+      const arch = new THREE.Mesh(new THREE.BoxGeometry(5.5, 6.2, 6.8), portalMat);
+      arch.position.set(px, deckY + 2.4, tz);
+      const voidHole = new THREE.Mesh(new THREE.BoxGeometry(5.7, 4.2, 4.0), darkMat);
+      voidHole.position.set(px, deckY + 2.0, tz);
+      this.scene.add(arch, voidHole);
+    });
+
+    // Animated 4-Car Express Train (Locomotive + 3 Passenger Carriages)
+    this.trainGroup = new THREE.Group();
+    const locoMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.3, metalness: 0.4 });
+    const carMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.3 });
+    const stripeMat = new THREE.MeshStandardMaterial({
+      color: 0x2dd4bf,
+      emissive: 0x0d9488,
+      emissiveIntensity: 0.45,
+    });
+    const trainWinMat = new THREE.MeshStandardMaterial({
+      color: 0xfef08a,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 1.1,
+    });
+
+    // Locomotive (leading +X)
+    const loco = new THREE.Mesh(new THREE.BoxGeometry(8.5, 2.3, 2.45), locoMat);
+    loco.position.set(0, 1.65, 0);
+    loco.castShadow = true;
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(1.3, 2.4, 6), stripeMat);
+    nose.rotation.z = -Math.PI / 2;
+    nose.position.set(5.3, 1.45, 0);
+    const beam = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 8), trainWinMat);
+    beam.position.set(4.3, 1.85, 0);
+    this.trainGroup.add(loco, nose, beam);
+
+    // 3 Passenger carriages trailing behind
+    for (let c = 1; c <= 3; c++) {
+      const cx = -c * 9.6;
+      const coach = new THREE.Mesh(new THREE.BoxGeometry(8.6, 2.1, 2.35), carMat);
+      coach.position.set(cx, 1.55, 0);
+      coach.castShadow = true;
+      const band = new THREE.Mesh(new THREE.BoxGeometry(8.65, 0.25, 2.38), stripeMat);
+      band.position.set(cx, 1.0, 0);
+      this.trainGroup.add(coach, band);
+
+      for (let wx = -3.0; wx <= 3.0; wx += 1.5) {
+        const win = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.65, 2.42), trainWinMat);
+        win.position.set(cx + wx, 1.75, 0);
+        this.trainGroup.add(win);
+      }
+    }
+
+    this.trainGroup.position.set(this.trainX, deckY + 0.4, tz);
+    this.scene.add(this.trainGroup);
+  }
+
+  _buildAeroplane() {
+    this.planeGroup = new THREE.Group();
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35, metalness: 0.3 });
+    const wingMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.35 });
+    const tailMat = new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.4 });
+
+    const fuselage = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.65, 5.2, 10), bodyMat);
+    fuselage.rotation.x = Math.PI / 2;
+    const noseCone = new THREE.Mesh(new THREE.ConeGeometry(0.65, 1.4, 10), tailMat);
+    noseCone.rotation.x = Math.PI / 2;
+    noseCone.position.z = 3.2;
+
+    const mainWing = new THREE.Mesh(new THREE.BoxGeometry(8.4, 0.14, 1.4), wingMat);
+    mainWing.position.set(0, 0.1, 0.3);
+    const tailWing = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.1, 0.8), wingMat);
+    tailWing.position.set(0, 0.25, -2.2);
+    const vFin = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.25, 1.0), tailMat);
+    vFin.position.set(0, 0.75, -2.1);
+
+    // Spinning front propeller
+    this.planeProp = new THREE.Mesh(
+      new THREE.BoxGeometry(2.2, 0.14, 0.08),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b })
+    );
+    this.planeProp.position.set(0, 0, 3.95);
+
+    // Blinking wingtip navigation lights
+    const navL = new THREE.Mesh(
+      new THREE.SphereGeometry(0.18, 6, 6),
+      new THREE.MeshBasicMaterial({ color: 0xef4444 })
+    );
+    navL.position.set(-4.2, 0.15, 0.3);
+    const navR = new THREE.Mesh(
+      new THREE.SphereGeometry(0.18, 6, 6),
+      new THREE.MeshBasicMaterial({ color: 0x22c55e })
+    );
+    navR.position.set(4.2, 0.15, 0.3);
+
+    this.planeGroup.add(fuselage, noseCone, mainWing, tailWing, vFin, this.planeProp, navL, navR);
+    this.planeGroup.visible = false;
+    this.scene.add(this.planeGroup);
+
+    // Contrail puffs
+    const trailGeo = new THREE.SphereGeometry(0.38, 6, 6);
+    for (let i = 0; i < 24; i++) {
+      const m = new THREE.Mesh(
+        trailGeo,
+        new THREE.MeshBasicMaterial({ color: 0xf1f5f9, transparent: true, opacity: 0 })
+      );
+      m.visible = false;
+      this.scene.add(m);
+      this.planeContrails.push({ mesh: m, life: 0 });
+    }
+    this.contrailCursor = 0;
+    this.contrailTimer = 0;
+  }
+
+  _buildTrafficCones() {
+    const coneMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.45 });
+    const baseMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
+    const angles = [0.42, 1.15, 1.98, 2.75, 3.55, 4.35, 5.15, 5.88];
+
+    angles.forEach((ang) => {
+      const x = Math.cos(ang) * 14.3;
+      const z = Math.sin(ang) * 14.3;
+      const grp = new THREE.Group();
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.1, 0.62), baseMat);
+      base.position.y = -0.35;
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.78, 10), coneMat);
+      cone.castShadow = true;
+      grp.add(base, cone);
+      grp.position.set(x, 0.45, z);
+      this.scene.add(grp);
+
+      const body = new CANNON.Body({ mass: 1.4, linearDamping: 0.2, angularDamping: 0.25 });
+      body.addShape(new CANNON.Cylinder(0.18, 0.28, 0.82, 8));
+      body.position.set(x, 0.45, z);
+      this.world.addBody(body);
+      this.dynamicBodies.push({ mesh: grp, body, initialPos: new THREE.Vector3(x, 0.45, z) });
+    });
+  }
+
+  _buildStuntRings() {
+    // 3 glowing stunt rings arcing off the Skills Yard Jump Ramp (-50, 24) toward (-66, 24)
+    const ringGeo = new THREE.TorusGeometry(2.6, 0.18, 10, 28);
+    const coords = [
+      [-52.5, 3.4, 24],
+      [-57.0, 4.2, 24],
+      [-61.5, 3.2, 24],
+    ];
+    coords.forEach(([x, y, z], idx) => {
+      const mat = new THREE.MeshStandardMaterial({
+        color: 0xf59e0b,
+        emissive: 0xd97706,
+        emissiveIntensity: 0.9,
+      });
+      const ring = new THREE.Mesh(ringGeo, mat);
+      ring.position.set(x, y, z);
+      ring.rotation.y = Math.PI / 2;
+      this.scene.add(ring);
+      this.stuntRings.push({ mesh: ring, x, y, z, cooldown: 0, phase: idx * 0.9 });
+    });
+  }
+
+  _buildProductionMission() {
+    const crates = [
+      { x: -16, z: -15, label: "100 TB" },
+      { x: 32, z: 32, label: "95% API" },
+      { x: -32, z: 44, label: "SSL <4h" },
+    ];
+    crates.forEach((c, idx) => {
+      const mat = new THREE.MeshStandardMaterial({
+        map: createCrateTexture(c.label, "#064e3b", "#2dd4bf"),
+        emissive: 0x065f46,
+        emissiveIntensity: 0.35,
+      });
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.5, 1.5), mat);
+      mesh.position.set(c.x, 1.15, c.z);
+      mesh.castShadow = true;
+      this.scene.add(mesh);
+      this.missionCrates.push({ mesh, x: c.x, z: c.z, label: c.label, picked: false, phase: idx * 1.1 });
+    });
+  }
+
   resetProps() {
     this.strikeCelebrated = false;
     this.dynamicBodies.forEach((item) => {
@@ -1638,6 +2564,12 @@ export class CampusWorld {
       this.tireRutMesh.count = 0;
       this.tireRutMesh.instanceMatrix.needsUpdate = true;
     }
+    if (this.skidMesh) {
+      this.skidCount = 0;
+      this.skidCursor = 0;
+      this.skidMesh.count = 0;
+      this.skidMesh.instanceMatrix.needsUpdate = true;
+    }
   }
 
   getKnockedPinsCount() {
@@ -1653,7 +2585,7 @@ export class CampusWorld {
     return knocked;
   }
 
-  update(dt, elapsed, car) {
+  update(dt, elapsed, car, input = {}) {
     // Sync dynamic physics bodies to meshes
     for (const item of this.dynamicBodies) {
       item.mesh.position.copy(item.body.position);
@@ -1682,33 +2614,277 @@ export class CampusWorld {
     // Gently drift clouds
     for (const c of this.clouds) {
       c.mesh.position.x += c.speed * dt;
-      if (c.mesh.position.x > 130) c.mesh.position.x = -130;
+      if (c.mesh.position.x > 190) c.mesh.position.x = -190;
     }
 
-    // Roaming flapping birds
+    // Elevated Express Train moving across the map
+    if (this.trainGroup) {
+      this.trainX += this.trainSpeed * dt;
+      if (this.trainX > 160) this.trainX = -160;
+      this.trainGroup.position.x = this.trainX;
+    }
+
+    // Random overhead Aeroplane flying above the birds (y = 33..42m)
+    if (this.planeGroup) {
+      if (!this.planeState.active) {
+        this.planeState.timer -= dt;
+        if (this.planeState.timer <= 0) {
+          const angle = Math.random() * Math.PI * 2;
+          const dx = Math.cos(angle);
+          const dz = Math.sin(angle);
+          const offsetX = (Math.random() - 0.5) * 60;
+          const offsetZ = (Math.random() - 0.5) * 60;
+          const alt = 34 + Math.random() * 8;
+          this.planeState.pos.set(offsetX - dx * 170, alt, offsetZ - dz * 170);
+          this.planeState.dir.set(dx, 0, dz);
+          this.planeState.dist = 0;
+          this.planeState.maxDist = 340;
+          this.planeState.active = true;
+          this.planeGroup.visible = true;
+          this.planeGroup.rotation.y = Math.atan2(dx, dz);
+        }
+      } else {
+        const planeSpeed = 28;
+        this.planeState.pos.addScaledVector(this.planeState.dir, planeSpeed * dt);
+        this.planeState.dist += planeSpeed * dt;
+        this.planeGroup.position.copy(this.planeState.pos);
+        if (this.planeProp) this.planeProp.rotation.z += dt * 28;
+
+        this.contrailTimer -= dt;
+        if (this.contrailTimer <= 0) {
+          this.contrailTimer = 0.14;
+          const p = this.planeContrails[this.contrailCursor];
+          this.contrailCursor = (this.contrailCursor + 1) % this.planeContrails.length;
+          p.mesh.position.copy(this.planeState.pos).addScaledVector(this.planeState.dir, -3.4);
+          p.mesh.visible = true;
+          p.mesh.scale.setScalar(0.8);
+          p.life = 2.2;
+        }
+        if (this.planeState.dist >= this.planeState.maxDist) {
+          this.planeState.active = false;
+          this.planeState.timer = 9 + Math.random() * 10;
+          this.planeGroup.visible = false;
+        }
+      }
+      for (const p of this.planeContrails) {
+        if (p.life > 0) {
+          p.life -= dt;
+          p.mesh.material.opacity = Math.max(0, (p.life / 2.2) * 0.45);
+          p.mesh.scale.setScalar(1 + (2.2 - p.life) * 0.55);
+          if (p.life <= 0) p.mesh.visible = false;
+        }
+      }
+    }
+
+    // Roaming flapping birds (with scatter boost when honking!)
+    if (this.birdScatterBoost > 0) this.birdScatterBoost = Math.max(0, this.birdScatterBoost - dt);
+    const birdBoostMult = this.birdScatterBoost > 0 ? 2.4 : 1.0;
     for (const b of this.birds) {
-      const t = elapsed * b.speed + b.angleOffset;
+      const t = elapsed * b.speed * birdBoostMult + b.angleOffset;
       const nx = b.centerX + Math.cos(t) * b.radiusX;
       const nz = b.centerZ + Math.sin(t) * b.radiusZ;
-      const dx = -Math.sin(t) * b.radiusX * b.speed;
-      const dz = Math.cos(t) * b.radiusZ * b.speed;
+      const dx = -Math.sin(t) * b.radiusX * b.speed * birdBoostMult;
+      const dz = Math.cos(t) * b.radiusZ * b.speed * birdBoostMult;
 
       b.mesh.position.set(
         nx,
-        b.altitude + Math.sin(elapsed * 1.3 + b.flapPhase) * 0.9,
+        b.altitude + Math.sin(elapsed * 1.3 + b.flapPhase) * 0.9 + (this.birdScatterBoost > 0 ? 2.2 : 0),
         nz
       );
       b.mesh.rotation.y = Math.atan2(dx, dz);
 
       // Periodic flapping + gliding rhythm
-      const glideGate = Math.sin(elapsed * 0.7 + b.flapPhase) > -0.35 ? 1 : 0.15;
-      const flap = Math.sin(elapsed * b.flapSpeed + b.flapPhase) * 0.58 * glideGate;
+      const glideGate =
+        this.birdScatterBoost > 0 || Math.sin(elapsed * 0.7 + b.flapPhase) > -0.35 ? 1 : 0.15;
+      const flap = Math.sin(elapsed * b.flapSpeed * birdBoostMult + b.flapPhase) * 0.58 * glideGate;
       b.leftWing.rotation.z = flap;
       b.rightWing.rotation.z = -flap;
     }
 
+    // Campfire flicker & rising embers
+    if (this.campfireLight) {
+      const nightGlow = 1 + (this.weatherMood.nightFactor || 0) * 1.6;
+      this.campfireLight.intensity = (6 + Math.sin(elapsed * 14) * 1.4) * nightGlow;
+    }
+    for (const e of this.campfireEmbers) {
+      e.mesh.position.y += e.speed * dt;
+      e.mesh.position.x = e.fx + Math.sin(elapsed * 2.5 + e.phase) * 0.45;
+      if (e.mesh.position.y > 3.6) e.mesh.position.y = 0.65;
+    }
+
+    // Zoho Data Center LED pulse on Honk
+    if (this.zohoPulseTimer > 0) {
+      this.zohoPulseTimer = Math.max(0, this.zohoPulseTimer - dt);
+      const flashCol = Math.sin(elapsed * 26) > 0 ? 0xf59e0b : 0x2dd4bf;
+      this.zohoLedMats.forEach((m) => {
+        m.emissive.setHex(this.zohoPulseTimer > 0 ? flashCol : 0x2dd4bf);
+        m.emissiveIntensity = this.zohoPulseTimer > 0 ? 2.4 : 0.9;
+      });
+    }
+
     // Off-road grass mowing & tire track ruts
     this._mowAndTrackGrass(car);
+    this._stampDriftSkid(car, Boolean(input.brake));
+
+    // Wind sway on trees
+    const wind = this.weatherMood.windStrength || 0.3;
+    for (const ts of this.treeSwings) {
+      ts.mesh.rotation.z = Math.sin(elapsed * (1.8 + wind) + ts.phase) * 0.025 * wind;
+    }
+
+    // Waterfall droplets
+    for (const wd of this.waterfallDrops) {
+      wd.mesh.position.y -= wd.speed * dt;
+      if (wd.mesh.position.y < 0.2) {
+        wd.mesh.position.y = 6.9;
+      }
+    }
+
+    // Koi fish swimming in ponds
+    for (const k of this.koiFish) {
+      const ang = elapsed * k.speed + k.phase;
+      k.mesh.position.x = k.pond.x + Math.cos(ang) * k.rx;
+      k.mesh.position.z = k.pond.z + Math.sin(ang) * k.rz;
+      k.mesh.rotation.y = Math.atan2(-Math.sin(ang) * k.rx * k.speed, Math.cos(ang) * k.rz * k.speed);
+    }
+
+    // Butterflies (Sunny / Sunset)
+    const showButterflies = (this.weatherMood.sunnyFactor || 0) > 0.2;
+    for (const b of this.butterflies) {
+      b.mesh.visible = showButterflies;
+      if (!showButterflies) continue;
+      const t = elapsed * b.speed + b.phase;
+      b.mesh.position.x = b.cx + Math.cos(t) * b.radius;
+      b.mesh.position.z = b.cz + Math.sin(t * 1.3) * b.radius;
+      b.mesh.position.y = 1.2 + Math.sin(elapsed * 3.5 + b.phase) * 0.45;
+      b.mesh.rotation.y = -t;
+      const flap = Math.sin(elapsed * 16 + b.phase) * 0.9;
+      b.wl.rotation.z = flap;
+      b.wr.rotation.z = -flap;
+    }
+
+    // Fireflies (Sunset / Storm / Night)
+    if (this.fireflyMat && this.fireflyPoints) {
+      const targetFF = (this.weatherMood.nightFactor || 0) * 0.85;
+      this.fireflyMat.opacity = THREE.MathUtils.lerp(this.fireflyMat.opacity, targetFF, Math.min(1, dt * 2));
+      this.fireflyPoints.visible = this.fireflyMat.opacity > 0.02;
+      if (this.fireflyPoints.visible) {
+        const posAttr = this.fireflyPoints.geometry.attributes.position;
+        for (let i = 0; i < this.fireflyCount; i++) {
+          const s = this.fireflySeeds[i];
+          posAttr.setXYZ(
+            i,
+            s.x + Math.sin(elapsed * 0.9 + s.phase) * 0.9,
+            s.y + Math.sin(elapsed * 1.7 + s.phase) * 0.45,
+            s.z + Math.cos(elapsed * 0.8 + s.phase) * 0.9
+          );
+        }
+        posAttr.needsUpdate = true;
+      }
+    }
+
+    // Collectible Tech Orbs
+    const carPos = car.chassisBody.position;
+    for (const orb of this.orbs) {
+      if (orb.collected) continue;
+      orb.mesh.rotation.y += dt * 2.2;
+      orb.mesh.position.y = orb.y + Math.sin(elapsed * 2.6 + orb.phase) * 0.25;
+      if (Math.hypot(carPos.x - orb.x, carPos.z - orb.z) < 2.6) {
+        orb.collected = true;
+        orb.mesh.visible = false;
+        this.onEvent("orb", { label: orb.label, total: this.getCollectedOrbsCount(), max: this.orbs.length });
+        if (this.getCollectedOrbsCount() === this.orbs.length) {
+          car.rainbowNitro = true;
+          this.triggerFireworks(carPos.x, 11, carPos.z);
+          this.onEvent("allOrbs");
+        }
+      }
+    }
+
+    // Outer-loop Time-Trial Checkpoints
+    const cp = this.checkpoints[this.nextCheckpointIndex];
+    if (cp && Math.hypot(carPos.x - cp.x, carPos.z - cp.z) < 5.0) {
+      if (this.nextCheckpointIndex === 0) {
+        if (this.lapActive) {
+          const lapTime = elapsed - this.lapStartTime;
+          if (lapTime > 4) {
+            const isBest = !this.bestLapSeconds || lapTime < this.bestLapSeconds;
+            if (isBest) {
+              this.bestLapSeconds = lapTime;
+              localStorage.setItem("avi_best_lap", lapTime.toFixed(2));
+            }
+            this.onEvent("lapComplete", { lapTime, isBest });
+          }
+        } else {
+          this.onEvent("lapStart");
+        }
+        this.lapActive = true;
+        this.lapStartTime = elapsed;
+        this.nextCheckpointIndex = 1;
+      } else {
+        this.nextCheckpointIndex = (this.nextCheckpointIndex + 1) % this.checkpoints.length;
+      }
+      this.checkpoints.forEach((gate, i) => {
+        const active = i === this.nextCheckpointIndex;
+        gate.mat.opacity = active ? 0.85 : 0.22;
+        gate.mat.color.setHex(active ? 0xf59e0b : 0x38bdf8);
+      });
+    }
+
+    // Mid-air Stunt Rings off the Skills Yard Jump Ramp
+    for (const sr of this.stuntRings) {
+      if (sr.cooldown > 0) sr.cooldown -= dt;
+      sr.mesh.rotation.z += dt * 1.2;
+      if (
+        sr.cooldown <= 0 &&
+        Math.hypot(carPos.x - sr.x, carPos.z - sr.z) < 3.0 &&
+        Math.abs(carPos.y - sr.y) < 3.2
+      ) {
+        sr.cooldown = 2.0;
+        car.addNitro(28);
+        this.onEvent("stuntRing");
+      }
+    }
+
+    // Playable Zoho 100+ TB Storage Mission crates & delivery
+    for (const mc of this.missionCrates) {
+      if (mc.picked) continue;
+      mc.mesh.rotation.y += dt * 1.5;
+      mc.mesh.position.y = 1.15 + Math.sin(elapsed * 2.4 + mc.phase) * 0.22;
+      if (Math.hypot(carPos.x - mc.x, carPos.z - mc.z) < 2.8) {
+        mc.picked = true;
+        mc.mesh.visible = false;
+        this.missionCarried++;
+        car.setMissionCargoCount(this.missionCarried);
+        this.onEvent("missionPickup", {
+          label: mc.label,
+          count: this.missionCarried,
+          total: this.missionCrates.length,
+        });
+      }
+    }
+    if (
+      !this.missionComplete &&
+      this.missionCarried === this.missionCrates.length &&
+      Math.hypot(carPos.x - ZONES.experience.position.x, carPos.z - ZONES.experience.position.z) < 9.5
+    ) {
+      this.missionComplete = true;
+      car.setMissionCargoCount(0);
+      this.zohoPulseTimer = 2.4;
+      this.triggerFireworks(ZONES.experience.position.x, 12, ZONES.experience.position.z - 5);
+      this.onEvent("missionComplete");
+    }
+
+    // Sky Fireworks update
+    for (const f of this.fireworkParticles) {
+      if (f.life > 0) {
+        f.life -= dt;
+        f.vel.y -= 9.8 * dt;
+        f.mesh.position.addScaledVector(f.vel, dt);
+        f.mesh.material.opacity = Math.max(0, f.life / 1.8);
+        if (f.life <= 0) f.mesh.visible = false;
+      }
+    }
 
     // Pulse zone pads
     this.zonePads.forEach(({ ring, beacon }) => {
@@ -1717,19 +2893,30 @@ export class CampusWorld {
       beacon.scale.set(s, 1 + Math.sin(elapsed * 3) * 0.15, s);
     });
 
-    // Water splash effect when driving through shallow pond edge (not on the pier)
-    const carPos = car.chassisBody.position;
+    // Water splash effect when driving through shallow pond edge (not on bridges or pier)
     if (this.splashCooldown > 0) this.splashCooldown -= dt;
-    if (carPos.y < 0.85 && car.speedKmh > 6) {
-      for (const pond of PONDS) {
-        const nx = (carPos.x - pond.x) / pond.rx;
-        const nz = (carPos.z - pond.z) / pond.rz;
-        if (nx * nx + nz * nz < 0.96) {
-          if (this.splashCooldown <= 0) {
-            this.splashCooldown = 0.12;
-            car.emitWaterSplash?.();
-          }
+    if (carPos.y < 0.72 && car.speedKmh > 6 && this._isOnGrass(carPos.x, carPos.z) === false) {
+      let onRoadOrBridge = false;
+      for (const z of Object.values(ZONES)) {
+        if (z.id !== "hero" && distToSegment(carPos.x, carPos.z, 0, 0, z.position.x, z.position.z) < 4.3) {
+          onRoadOrBridge = true;
           break;
+        }
+      }
+      if (!onRoadOrBridge && distToSegment(carPos.x, carPos.z, -50, 72, 50, 72) < 4.0) {
+        onRoadOrBridge = true;
+      }
+      if (!onRoadOrBridge) {
+        for (const pond of PONDS) {
+          const nx = (carPos.x - pond.x) / pond.rx;
+          const nz = (carPos.z - pond.z) / pond.rz;
+          if (nx * nx + nz * nz < 0.96) {
+            if (this.splashCooldown <= 0) {
+              this.splashCooldown = 0.12;
+              car.emitWaterSplash?.();
+            }
+            break;
+          }
         }
       }
     }

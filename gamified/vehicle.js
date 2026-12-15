@@ -2,17 +2,30 @@ import * as THREE from "three";
 import * as CANNON from "cannon-es";
 import { sound } from "./audio.js";
 
+const LIVERIES = [
+  { name: "Sky Teal", body: 0x0ea5e9, accent: 0x2dd4bf, emissive: 0x0d9488 },
+  { name: "Solar Amber", body: 0xd97706, accent: 0xfef08a, emissive: 0xb45309 },
+  { name: "Crimson Sport", body: 0xe11d48, accent: 0xf8fafc, emissive: 0x9f1239 },
+  { name: "Forest Ranger", body: 0x059669, accent: 0xa7f3d0, emissive: 0x047857 },
+];
+
 export class CarController {
-  constructor(scene, world, wheelMaterial) {
+  constructor(scene, world, wheelMaterial, onJump) {
     this.scene = scene;
     this.world = world;
     this.wheelMaterial = wheelMaterial;
+    this.onJump = onJump || (() => {});
 
     this.nitro = 100;
     this.isBoosting = false;
+    this.rainbowNitro = false;
     this.speedKmh = 0;
     this.steerAngle = 0;
     this.hornBounce = 0;
+    this.liveryIndex = 0;
+    this.headlightMode = "auto"; // "auto" | "high" | "off"
+    this.airborneTime = 0;
+    this.jumpOrigin = new THREE.Vector3();
 
     this.particles = [];
     this.skidMarks = [];
@@ -103,18 +116,20 @@ export class CarController {
   _createCarMesh() {
     this.carGroup = new THREE.Group();
 
-    const bodyMat = new THREE.MeshStandardMaterial({
-      color: 0x0ea5e9,
+    this.bodyMat = new THREE.MeshStandardMaterial({
+      color: LIVERIES[0].body,
       roughness: 0.28,
       metalness: 0.35,
     });
-    const accentMat = new THREE.MeshStandardMaterial({
-      color: 0x2dd4bf,
+    this.accentMat = new THREE.MeshStandardMaterial({
+      color: LIVERIES[0].accent,
       roughness: 0.25,
       metalness: 0.4,
-      emissive: 0x0d9488,
+      emissive: LIVERIES[0].emissive,
       emissiveIntensity: 0.22,
     });
+    const bodyMat = this.bodyMat;
+    const accentMat = this.accentMat;
     const darkMat = new THREE.MeshStandardMaterial({
       color: 0x0f172a,
       roughness: 0.65,
@@ -151,11 +166,25 @@ export class CarController {
     glass.position.set(0, 0.68, -0.18);
     this.carGroup.add(glass);
 
-    // Roof rack + spare rollbar
+    // Roof rack + mission cargo cubes
     const roofCap = new THREE.Mesh(new THREE.BoxGeometry(1.54, 0.1, 1.82), bodyMat);
     roofCap.position.set(0, 0.96, -0.2);
     roofCap.castShadow = true;
     this.carGroup.add(roofCap);
+
+    this.cargoCubes = [];
+    const cargoMat = new THREE.MeshStandardMaterial({
+      color: 0x2dd4bf,
+      emissive: 0x0d9488,
+      emissiveIntensity: 0.9,
+    });
+    [-0.4, 0, 0.4].forEach((cx) => {
+      const cube = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.24, 0.28), cargoMat);
+      cube.position.set(cx, 1.13, -0.2);
+      cube.visible = false;
+      this.carGroup.add(cube);
+      this.cargoCubes.push(cube);
+    });
 
     // Front bumper / bull-bar
     const bumper = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.24, 0.28), darkMat);
@@ -197,6 +226,18 @@ export class CarController {
     tlR.position.x = 0.64;
     this.carGroup.add(tlL, tlR);
 
+    // Reverse lights (inner rear -Z)
+    this.reverseLightMat = new THREE.MeshStandardMaterial({
+      color: 0xf8fafc,
+      emissive: 0xffffff,
+      emissiveIntensity: 0.05,
+    });
+    const rlL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.12, 0.08), this.reverseLightMat);
+    rlL.position.set(-0.28, 0.24, -2.03);
+    const rlR = rlL.clone();
+    rlR.position.x = 0.28;
+    this.carGroup.add(rlL, rlR);
+
     // Exhaust pipes
     const pipeGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.28, 10);
     pipeGeo.rotateX(Math.PI / 2);
@@ -226,14 +267,39 @@ export class CarController {
     this.antennaPivot.add(pole, tip);
     this.carGroup.add(this.antennaPivot);
 
-    // Headlight spotlight beam for atmosphere
-    const spot = new THREE.SpotLight(0xfffbeb, 1.4, 26, Math.PI / 4.8, 0.65, 1.2);
-    spot.position.set(0, 0.6, 1.8);
-    const target = new THREE.Object3D();
-    target.position.set(0, -0.4, 12);
-    this.carGroup.add(target);
-    spot.target = target;
-    this.carGroup.add(spot);
+    // Dual realistic headlight beams illuminating road & objects ahead (+Z)
+    this.headLights = [];
+    this.beamCones = [];
+    const coneGeo = new THREE.ConeGeometry(2.8, 15, 20, 1, true);
+    coneGeo.translate(0, -7.5, 0);
+    // Rotate -90 deg around X so the open base projects forward along +Z (not -Z)
+    coneGeo.rotateX(-Math.PI / 2);
+
+    this.beamMat = new THREE.MeshBasicMaterial({
+      color: 0xfef3c7,
+      transparent: true,
+      opacity: 0.08,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    });
+
+    [-0.64, 0.64].forEach((xOff) => {
+      const spot = new THREE.SpotLight(0xfffbeb, 18, 56, Math.PI / 4.2, 0.68, 1.0);
+      spot.position.set(xOff, 0.45, 2.02);
+      const target = new THREE.Object3D();
+      target.position.set(xOff * 0.7, -0.35, 19);
+      this.carGroup.add(target);
+      spot.target = target;
+      this.carGroup.add(spot);
+      this.headLights.push(spot);
+
+      const cone = new THREE.Mesh(coneGeo, this.beamMat);
+      cone.position.set(xOff, 0.24, 2.04);
+      cone.rotation.x = 0.05;
+      this.carGroup.add(cone);
+      this.beamCones.push(cone);
+    });
 
     this.scene.add(this.carGroup);
 
@@ -245,11 +311,12 @@ export class CarController {
       roughness: 0.3,
       metalness: 0.6,
     });
-    const hubMat = new THREE.MeshStandardMaterial({
+    this.hubMat = new THREE.MeshStandardMaterial({
       color: 0x2dd4bf,
       emissive: 0x0d9488,
       emissiveIntensity: 0.35,
     });
+    const hubMat = this.hubMat;
 
     for (let i = 0; i < 4; i++) {
       const wheelGroup = new THREE.Group();
@@ -311,6 +378,55 @@ export class CarController {
       0.8 + Math.random() * 1.4,
       (Math.random() - 0.5) * 2.2
     );
+  }
+
+  cycleLivery() {
+    this.liveryIndex = (this.liveryIndex + 1) % LIVERIES.length;
+    const liv = LIVERIES[this.liveryIndex];
+    this.bodyMat.color.setHex(liv.body);
+    this.accentMat.color.setHex(liv.accent);
+    this.accentMat.emissive.setHex(liv.emissive);
+    this.hubMat.color.setHex(liv.accent);
+    this.hubMat.emissive.setHex(liv.emissive);
+    return liv.name;
+  }
+
+  cycleHeadlightMode() {
+    const order = ["auto", "high", "off"];
+    this.headlightMode = order[(order.indexOf(this.headlightMode) + 1) % order.length];
+    return this.headlightMode;
+  }
+
+  setHeadlightIntensity(intensity, coneOpacity) {
+    let effIntensity = intensity;
+    let effCone = coneOpacity;
+    if (this.headlightMode === "high") {
+      effIntensity = Math.max(intensity, 58);
+      effCone = Math.max(coneOpacity, 0.23);
+    } else if (this.headlightMode === "off") {
+      effIntensity = 0;
+      effCone = 0;
+    }
+
+    for (const spot of this.headLights) {
+      spot.intensity = effIntensity;
+    }
+    if (this.beamMat) {
+      this.beamMat.opacity = effCone;
+    }
+    if (this.headlightMat) {
+      this.headlightMat.emissiveIntensity = this.headlightMode === "off" ? 0.15 : 1.2 + effCone * 10;
+    }
+  }
+
+  setMissionCargoCount(count) {
+    this.cargoCubes.forEach((cube, idx) => {
+      cube.visible = idx < count;
+    });
+  }
+
+  addNitro(amount) {
+    this.nitro = Math.min(100, this.nitro + amount);
   }
 
   triggerHornBounce() {
@@ -390,7 +506,8 @@ export class CarController {
     if (this.isBoosting) {
       this.nitro = Math.max(0, this.nitro - dt * 32);
     } else {
-      this.nitro = Math.min(100, this.nitro + dt * 14);
+      const driftRecharge = input.brake && this.speedKmh > 14 ? 38 : 14;
+      this.nitro = Math.min(100, this.nitro + dt * driftRecharge);
     }
 
     const boostMult = this.isBoosting ? 1.65 : 1.0;
@@ -419,8 +536,8 @@ export class CarController {
       );
     }
 
-    // Keep car inside campus boundary softly
-    const limit = 86;
+    // Keep car inside expanded campus boundary softly
+    const limit = 132;
     if (Math.abs(this.chassisBody.position.x) > limit) {
       this.chassisBody.position.x = Math.sign(this.chassisBody.position.x) * limit;
       this.chassisBody.velocity.x *= -0.4;
@@ -461,8 +578,30 @@ export class CarController {
     const horizSpeed = Math.hypot(vel.x, vel.z);
     this.speedKmh = Math.round(horizSpeed * 3.6);
 
-    // Taillight brightness
-    this.taillightMat.emissiveIntensity = input.brake || input.throttle < -0.1 ? 2.8 : 0.7;
+    // Taillight & reverse light brightness
+    this.taillightMat.emissiveIntensity = input.brake || input.throttle < -0.1 ? 3.2 : 0.7;
+    if (this.reverseLightMat) {
+      this.reverseLightMat.emissiveIntensity = input.throttle < -0.1 ? 2.6 : 0.05;
+    }
+
+    // Airborne Big Air jump detector
+    if (this.chassisBody.position.y > 1.5) {
+      if (this.airborneTime === 0) {
+        this.jumpOrigin.copy(this.carGroup.position);
+      }
+      this.airborneTime += dt;
+    } else if (this.airborneTime > 0) {
+      if (this.airborneTime > 0.48) {
+        const dist = Math.hypot(
+          this.carGroup.position.x - this.jumpOrigin.x,
+          this.carGroup.position.z - this.jumpOrigin.z
+        );
+        if (dist > 4.5) {
+          this.onJump(dist);
+        }
+      }
+      this.airborneTime = 0;
+    }
 
     // Antenna wobble
     this.antennaPivot.rotation.x = THREE.MathUtils.clamp(-horizSpeed * 0.025, -0.5, 0.5);
@@ -473,7 +612,12 @@ export class CarController {
       const exhaustPos = new THREE.Vector3(0, 0.05, -2.2)
         .applyQuaternion(this.carGroup.quaternion)
         .add(this.carGroup.position);
-      this._spawnParticle(exhaustPos, Math.random() > 0.4 ? 0xf59e0b : 0x38bdf8, 1.35);
+      const boostCol = this.rainbowNitro
+        ? [0xf43f5e, 0xf59e0b, 0x2dd4bf, 0x38bdf8, 0xa78bfa][(Math.random() * 5) | 0]
+        : Math.random() > 0.4
+          ? 0xf59e0b
+          : 0x38bdf8;
+      this._spawnParticle(exhaustPos, boostCol, 1.35);
     } else if (horizSpeed > 8 && Math.random() < 0.45) {
       const dustPos = new THREE.Vector3((Math.random() - 0.5) * 1.4, -0.25, -1.7)
         .applyQuaternion(this.carGroup.quaternion)

@@ -8,7 +8,11 @@ class SoundEngine {
     this.engineOsc = null;
     this.engineSub = null;
     this.engineGain = null;
+    this.rainGain = null;
+    this.waterfallGain = null;
+    this.noiseBuffer = null;
     this.lastImpactTime = 0;
+    this.natureTimer = 2.5;
   }
 
   init() {
@@ -44,6 +48,49 @@ class SoundEngine {
 
     this.engineOsc.start();
     this.engineSub.start();
+
+    // Create reusable white-noise buffer for rain & thunder
+    const sampleRate = this.ctx.sampleRate;
+    this.noiseBuffer = this.ctx.createBuffer(1, sampleRate * 2, sampleRate);
+    const data = this.noiseBuffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+
+    const rainSrc = this.ctx.createBufferSource();
+    rainSrc.buffer = this.noiseBuffer;
+    rainSrc.loop = true;
+
+    const rainFilter = this.ctx.createBiquadFilter();
+    rainFilter.type = "bandpass";
+    rainFilter.frequency.value = 1350;
+    rainFilter.Q.value = 0.7;
+
+    this.rainGain = this.ctx.createGain();
+    this.rainGain.gain.value = 0;
+
+    rainSrc.connect(rainFilter);
+    rainFilter.connect(this.rainGain);
+    this.rainGain.connect(this.ctx.destination);
+    rainSrc.start();
+
+    // Soft rushing water layer for waterfall proximity
+    const waterSrc = this.ctx.createBufferSource();
+    waterSrc.buffer = this.noiseBuffer;
+    waterSrc.loop = true;
+
+    const waterFilter = this.ctx.createBiquadFilter();
+    waterFilter.type = "lowpass";
+    waterFilter.frequency.value = 520;
+
+    this.waterfallGain = this.ctx.createGain();
+    this.waterfallGain.gain.value = 0;
+
+    waterSrc.connect(waterFilter);
+    waterFilter.connect(this.waterfallGain);
+    this.waterfallGain.connect(this.ctx.destination);
+    waterSrc.start();
+
     this.initialized = true;
   }
 
@@ -51,6 +98,81 @@ class SoundEngine {
     this.muted = muted;
     if (this.engineGain && this.ctx) {
       this.engineGain.gain.setTargetAtTime(muted ? 0 : 0.03, this.ctx.currentTime, 0.06);
+    }
+    if (this.rainGain && this.ctx && muted) {
+      this.rainGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.06);
+    }
+    if (this.waterfallGain && this.ctx && muted) {
+      this.waterfallGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.06);
+    }
+  }
+
+  setRainLevel(level) {
+    if (!this.initialized || !this.ctx || !this.rainGain) return;
+    const target = this.muted ? 0 : Math.max(0, Math.min(1, level)) * 0.038;
+    this.rainGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.25);
+  }
+
+  setWaterfallProximity(prox) {
+    if (!this.initialized || !this.ctx || !this.waterfallGain) return;
+    const target = this.muted ? 0 : Math.max(0, Math.min(1, prox)) * 0.045;
+    this.waterfallGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.2);
+  }
+
+  playBirdChirp() {
+    if (this.muted || !this.initialized || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const base = 1750 + Math.random() * 550;
+    [0, 0.11].forEach((offset, i) => {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      const t = now + offset;
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(base + i * 260, t);
+      osc.frequency.exponentialRampToValueAtTime(base + 520 + i * 180, t + 0.07);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.028, t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.085);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.095);
+    });
+  }
+
+  playCricketChirp() {
+    if (this.muted || !this.initialized || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    [0, 0.06, 0.12].forEach((offset) => {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      const t = now + offset;
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(3800, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.014, t + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.04);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.045);
+    });
+  }
+
+  updateNatureAmbience(dt, weatherId, waterfallProx) {
+    this.setWaterfallProximity(waterfallProx);
+    if (this.muted || !this.initialized || !this.ctx) return;
+    this.natureTimer -= dt;
+    if (this.natureTimer <= 0) {
+      if (weatherId === "sunny") {
+        this.playBirdChirp();
+        this.natureTimer = 3.2 + Math.random() * 4.0;
+      } else if (weatherId === "night" || weatherId === "sunset") {
+        this.playCricketChirp();
+        this.natureTimer = 2.4 + Math.random() * 3.5;
+      } else {
+        this.natureTimer = 3.0;
+      }
     }
   }
 
@@ -183,6 +305,51 @@ class SoundEngine {
       osc.start(t);
       osc.stop(t + 0.36);
     });
+  }
+
+  playCollect() {
+    if (this.muted) return;
+    this.init();
+    if (!this.ctx) return;
+
+    const now = this.ctx.currentTime;
+    [659.25, 987.77, 1318.5].forEach((freq, idx) => {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      const t = now + idx * 0.045;
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.08, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.26);
+    });
+  }
+
+  playThunder() {
+    if (this.muted || !this.initialized || !this.ctx || !this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.setValueAtTime(280, now);
+    lp.frequency.exponentialRampToValueAtTime(65, now + 1.6);
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.24, now + 0.14);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 1.85);
+
+    src.connect(lp);
+    lp.connect(gain);
+    gain.connect(this.ctx.destination);
+    src.start(now);
+    src.stop(now + 1.9);
   }
 }
 

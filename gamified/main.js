@@ -12,7 +12,13 @@ const startBtn = document.getElementById("start-btn");
 const speedEl = document.getElementById("hud-speed");
 const nitroFillEl = document.getElementById("nitro-fill");
 const zonesCountEl = document.getElementById("zones-count");
+const orbsCountEl = document.getElementById("orbs-count");
 const pinsCountEl = document.getElementById("pins-count");
+const badgesCountEl = document.getElementById("badges-count");
+const missionCountEl = document.getElementById("mission-count");
+const btnBadges = document.getElementById("btn-badges");
+const lapChip = document.getElementById("lap-chip");
+const lapTimeEl = document.getElementById("lap-time");
 const zoneBanner = document.getElementById("zone-banner");
 const zoneBannerBadge = document.getElementById("zone-banner-badge");
 const zoneBannerTitle = document.getElementById("zone-banner-title");
@@ -36,6 +42,12 @@ const btnResetCar = document.getElementById("btn-reset-car");
 const btnResetWorld = document.getElementById("btn-reset-world");
 const btnZones = document.getElementById("btn-zones");
 const btnWeather = document.getElementById("btn-weather");
+const btnPaint = document.getElementById("btn-paint");
+const btnAutopilot = document.getElementById("btn-autopilot");
+const btnPhoto = document.getElementById("btn-photo");
+const btnExitPhoto = document.getElementById("btn-exit-photo");
+const btnLights = document.getElementById("btn-lights");
+const btnQuality = document.getElementById("btn-quality");
 
 // State
 let gameStarted = false;
@@ -44,6 +56,36 @@ let cameraMode = "isometric"; // "isometric" (Bruno Simon style) | "chase"
 let activeZoneId = null;
 const discoveredZones = new Set(["hero"]);
 let toastTimer = null;
+let autopilotActive = false;
+let autopilotIdx = 0;
+let photoMode = false;
+let ecoMode = false;
+let lowFpsSeconds = 0;
+let bestJumpMeters = Number(localStorage.getItem("avi_best_jump") || 0);
+
+const ACHIEVEMENT_DEFS = [
+  { id: "explorer", icon: "🗺️", name: "Campus Explorer", desc: "Discover all 7 portfolio zones" },
+  { id: "mower", icon: "🌱", name: "Lawn Mower", desc: "Clear 40+ off-road grass tufts" },
+  { id: "striker", icon: "🎳", name: "Strike Master", desc: "Knock down all 10 bowling pins" },
+  { id: "bigair", icon: "✈️", name: "Big Air", desc: "Land a 10m+ ramp jump" },
+  { id: "storm", icon: "⛈️", name: "Storm Chaser", desc: "Drive through a Thunderstorm" },
+  { id: "capacity", icon: "🔧", name: "Capacity Hero", desc: "Deliver all 3 Zoho crates to Experience" },
+];
+
+const unlockedBadges = new Set(
+  JSON.parse(localStorage.getItem("avi_badges") || "[]")
+);
+
+function unlockBadge(id) {
+  if (unlockedBadges.has(id)) return;
+  const def = ACHIEVEMENT_DEFS.find((b) => b.id === id);
+  if (!def) return;
+  unlockedBadges.add(id);
+  localStorage.setItem("avi_badges", JSON.stringify([...unlockedBadges]));
+  if (badgesCountEl) badgesCountEl.textContent = `${unlockedBadges.size} / ${ACHIEVEMENT_DEFS.length}`;
+  sound.playCollect();
+  showToast(`🏆 Achievement Unlocked: ${def.icon} ${def.name}!`);
+}
 
 // Renderer & Scene
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
@@ -65,7 +107,7 @@ const camera = new THREE.PerspectiveCamera(
   getResponsiveFov(),
   window.innerWidth / Math.max(1, window.innerHeight),
   0.5,
-  360
+  460
 );
 camera.position.set(18, 22, 32);
 
@@ -118,24 +160,88 @@ function showToast(msg) {
 }
 
 // World & Vehicle
-const campus = new CampusWorld(scene, physicsWorld, groundMaterial, (eventName) => {
+const campus = new CampusWorld(scene, physicsWorld, groundMaterial, (eventName, payload) => {
   if (eventName === "boost") {
     showToast("⚡ TURBO RAMP BOOST!");
   } else if (eventName === "strike") {
     sound.playStrike();
+    unlockBadge("striker");
     showToast("🎳 STRIKE! 10/10 API Pins Knocked!");
   } else if (eventName === "goal") {
     sound.playStrike();
     showToast("⚽ GOAL! Shipped to production!");
+  } else if (eventName === "orb" && payload) {
+    sound.playCollect();
+    showToast(`💎 Collected ${payload.label} (${payload.total}/${payload.max})`);
+  } else if (eventName === "allOrbs") {
+    sound.playStrike();
+    showToast("🎆 ALL 10 ORBS! Rainbow Nitro Unlocked!");
+  } else if (eventName === "stuntRing") {
+    sound.playCollect();
+    showToast("🔥 Stunt Ring! +28 Nitro");
+  } else if (eventName === "missionPickup" && payload) {
+    sound.playCollect();
+    if (missionCountEl) missionCountEl.textContent = `${payload.count} / ${payload.total}`;
+    showToast(
+      payload.count === payload.total
+        ? `📦 ${payload.count}/3 Ready! Deliver to 01 · Experience (Zoho)!`
+        : `📦 Picked up ${payload.label} (${payload.count}/3)`
+    );
+  } else if (eventName === "missionComplete") {
+    sound.playStrike();
+    unlockBadge("capacity");
+    showToast("🎉 100+ TB Reclaimed! Zoho Capacity Mission Complete!");
+  } else if (eventName === "zohoSync") {
+    sound.playCollect();
+    showToast("⚡ Zoho 8-DC Sync Pulse Activated!");
+  } else if (eventName === "openRagAI") {
+    showToast("🤖 Opening Avinash AI RAG Portfolio...");
+    window.open(PROFILE.ragPortfolioUrl, "_blank", "noreferrer");
+  } else if (eventName === "trainHonk") {
+    showToast("🚂 Express Train passing overhead on the viaduct!");
+  } else if (eventName === "lapStart") {
+    sound.playCollect();
+    showToast("⏱️ Time Trial Started! Follow the orange gates!");
+  } else if (eventName === "lapComplete" && payload) {
+    sound.playStrike();
+    const t = payload.lapTime.toFixed(1);
+    showToast(payload.isBest ? `🏆 NEW BEST LAP: ${t}s!` : `🏁 Lap Complete: ${t}s`);
   }
 });
 
-const car = new CarController(scene, physicsWorld, wheelMaterial);
-
-const weather = new WeatherController(scene, sunLight, hemiLight, campus.skyUniforms, (state) => {
-  if (btnWeather) btnWeather.textContent = state.label;
-  if (gameStarted) showToast(state.toast);
+const car = new CarController(scene, physicsWorld, wheelMaterial, (dist) => {
+  const meters = dist.toFixed(1);
+  if (dist >= 10) unlockBadge("bigair");
+  if (dist > bestJumpMeters) {
+    bestJumpMeters = dist;
+    localStorage.setItem("avi_best_jump", meters);
+    showToast(`✈️ NEW RECORD JUMP: ${meters}m!`);
+  } else {
+    showToast(`✈️ Big Air! ${meters}m jump!`);
+  }
 });
+
+const weather = new WeatherController(scene, sunLight, hemiLight, campus.skyUniforms, car, campus, (state) => {
+  if (btnWeather) btnWeather.textContent = state.label;
+  if (gameStarted) {
+    showToast(state.toast);
+    if (state.id === "thunderstorm") unlockBadge("storm");
+  }
+});
+
+// 3D Next-Zone Guide Arrow above car
+const guideArrowGroup = new THREE.Group();
+const arrowCone = new THREE.Mesh(
+  new THREE.ConeGeometry(0.42, 1.05, 8),
+  new THREE.MeshStandardMaterial({
+    color: 0x2dd4bf,
+    emissive: 0x14b8a6,
+    emissiveIntensity: 0.9,
+  })
+);
+arrowCone.rotation.x = Math.PI / 2;
+guideArrowGroup.add(arrowCone);
+scene.add(guideArrowGroup);
 
 // Input State (Keyboard + Touch)
 const keys = new Set();
@@ -162,11 +268,16 @@ window.addEventListener("keydown", (e) => {
 
   if (code === "KeyH") {
     car.triggerHornBounce();
+    campus.triggerHonkEasterEggs(car);
   } else if (code === "KeyR") {
     car.resetUpright();
     showToast("🔄 Car uprighted");
   } else if (code === "KeyC") {
     toggleCameraMode();
+  } else if (code === "KeyL") {
+    toggleHeadlightMode();
+  } else if (code === "KeyP") {
+    togglePhotoMode();
   } else if ((code === "KeyE" || code === "Enter") && activeZoneId) {
     openZoneModal(activeZoneId);
   }
@@ -247,9 +358,45 @@ function setupTouchControls() {
 
   document.getElementById("btn-horn")?.addEventListener("click", () => {
     car.triggerHornBounce();
+    campus.triggerHonkEasterEggs(car);
   });
 }
 setupTouchControls();
+
+const TOUR_WAYPOINTS = ["impact", "experience", "projects", "contact", "education", "skills"];
+
+function getAutopilotInput() {
+  const targetZone = ZONES[TOUR_WAYPOINTS[autopilotIdx % TOUR_WAYPOINTS.length]];
+  const cp = car.chassisBody.position;
+  const dx = targetZone.position.x - cp.x;
+  const dz = targetZone.position.z - cp.z;
+  const dist = Math.hypot(dx, dz);
+
+  if (dist < 7.5) {
+    autopilotIdx = (autopilotIdx + 1) % TOUR_WAYPOINTS.length;
+  }
+
+  const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(car.carGroup.quaternion);
+  const desired = new THREE.Vector3(dx, 0, dz).normalize();
+  // Cross product Y determines left (+1) vs right (-1) steering toward desired direction
+  const crossY = fwd.z * desired.x - fwd.x * desired.z;
+  const dot = fwd.x * desired.x + fwd.z * desired.z;
+
+  let steer = THREE.MathUtils.clamp(crossY * 2.1, -1, 1);
+  if (dot < -0.25) {
+    steer = crossY >= 0 ? 1 : -1;
+  }
+  const throttle = car.speedKmh > 38 ? 0.32 : 0.62;
+  return { throttle, steer, brake: false, boost: false };
+}
+
+function setAutopilot(enabled) {
+  autopilotActive = enabled;
+  btnAutopilot?.classList.toggle("is-active", enabled);
+  if (btnAutopilot) {
+    btnAutopilot.textContent = enabled ? "🧭 Tour On" : "🧭 Auto Tour";
+  }
+}
 
 function getCombinedInput() {
   if (modalOpen || !gameStarted) {
@@ -266,6 +413,14 @@ function getCombinedInput() {
 
   const brake = keys.has("Space") || touchInput.brake;
   const boost = keys.has("ShiftLeft") || keys.has("ShiftRight") || touchInput.boost;
+
+  const manualActive = Math.abs(throttle) > 0.05 || Math.abs(steer) > 0.05 || brake || boost;
+  if (manualActive && autopilotActive) {
+    setAutopilot(false);
+    showToast("🎮 Manual control resumed");
+  } else if (autopilotActive && !manualActive) {
+    return getAutopilotInput();
+  }
 
   return {
     throttle: THREE.MathUtils.clamp(throttle, -1, 1),
@@ -328,6 +483,9 @@ function discoverZone(zoneId) {
     showToast(`✨ Discovered: ${ZONES[zoneId].title}`);
   }
   zonesCountEl.textContent = `${discoveredZones.size} / ${WARP_ORDER.length}`;
+  if (discoveredZones.size === WARP_ORDER.length) {
+    unlockBadge("explorer");
+  }
   document.querySelectorAll(".warp-pill").forEach((pill) => {
     pill.classList.toggle("is-visited", discoveredZones.has(pill.dataset.zone));
     pill.classList.toggle("is-active", pill.dataset.zone === zoneId);
@@ -351,6 +509,21 @@ function openZoneModal(zoneId) {
 
   const fragments = [];
   fragments.push(`<p class="modal-summary">${zone.summary}</p>`);
+
+  if (zone.aiPitch) {
+    fragments.push(`
+      <div class="ai-pitch-card">
+        <h4>${zone.aiPitch.title}</h4>
+        <p>${zone.aiPitch.description}</p>
+        <div class="ai-prompts">
+          ${zone.aiPitch.prompts.map((p) => `<span class="ai-prompt-chip">${p}</span>`).join("")}
+        </div>
+        <div>
+          <a class="btn-ai" href="${zone.aiPitch.href}" target="_blank" rel="noreferrer">${zone.aiPitch.ctaLabel}</a>
+        </div>
+      </div>
+    `);
+  }
 
   if (zone.metrics) {
     fragments.push(`<div class="modal-metrics">`);
@@ -491,6 +664,91 @@ btnWeather?.addEventListener("click", () => {
   weather.cycleNext();
 });
 
+btnPaint?.addEventListener("click", () => {
+  const liveryName = car.cycleLivery();
+  showToast(`🎨 Car paint: ${liveryName}`);
+});
+
+btnAutopilot?.addEventListener("click", () => {
+  setAutopilot(!autopilotActive);
+  showToast(autopilotActive ? "🧭 Scenic Auto Tour started — drive anytime to take over" : "🧭 Auto Tour paused");
+});
+
+function togglePhotoMode() {
+  photoMode = !photoMode;
+  document.body.classList.toggle("is-photo-mode", photoMode);
+  if (btnExitPhoto) btnExitPhoto.hidden = !photoMode;
+  if (photoMode) showToast("📸 Photo Mode — press P to restore HUD");
+}
+
+btnPhoto?.addEventListener("click", togglePhotoMode);
+btnExitPhoto?.addEventListener("click", togglePhotoMode);
+
+function toggleHeadlightMode() {
+  const mode = car.cycleHeadlightMode();
+  const label = mode === "auto" ? "💡 Auto" : mode === "high" ? "💡 High" : "💡 Off";
+  if (btnLights) btnLights.textContent = label;
+  showToast(`Headlights: ${mode.toUpperCase()}`);
+}
+btnLights?.addEventListener("click", toggleHeadlightMode);
+
+function setEcoQuality(enabled) {
+  ecoMode = enabled;
+  renderer.setPixelRatio(enabled ? 1 : Math.min(window.devicePixelRatio, 2));
+  renderer.shadowMap.enabled = !enabled;
+  weather.setEcoMode(enabled);
+  if (btnQuality) btnQuality.textContent = enabled ? "🌱 Eco" : "⚡ High";
+}
+btnQuality?.addEventListener("click", () => {
+  setEcoQuality(!ecoMode);
+  showToast(ecoMode ? "🌱 Eco Quality (battery-saver)" : "⚡ High Quality graphics");
+});
+
+function openAchievementsModal() {
+  modalOpen = true;
+  document.body.classList.add("has-modal");
+  modalBadge.textContent = `🏆 ${unlockedBadges.size} / ${ACHIEVEMENT_DEFS.length} UNLOCKED`;
+  modalBadge.style.borderColor = "#f59e0b";
+  modalBadge.style.color = "#f59e0b";
+  modalTitle.textContent = "Explorer Achievements";
+  modalSubtitle.textContent = `Best Jump: ${bestJumpMeters.toFixed(1)}m · Best Lap: ${
+    campus.bestLapSeconds ? campus.bestLapSeconds.toFixed(1) + "s" : "—"
+  }`;
+
+  modalBody.innerHTML = `
+    <div class="badges-grid">
+      ${ACHIEVEMENT_DEFS.map((b) => {
+        const ok = unlockedBadges.has(b.id);
+        return `
+          <div class="badge-card ${ok ? "is-unlocked" : ""}">
+            <div class="badge-icon">${b.icon}</div>
+            <div>
+              <strong>${b.name} ${ok ? "✓" : ""}</strong>
+              <span>${b.desc}</span>
+            </div>
+          </div>
+        `;
+      }).join("")}
+    </div>
+  `;
+  modalFooter.innerHTML = "";
+  const closeB = document.createElement("button");
+  closeB.type = "button";
+  closeB.className = "btn-primary";
+  closeB.textContent = "Back to Driving";
+  closeB.addEventListener("click", closeZoneModal);
+  modalFooter.appendChild(closeB);
+
+  modal.hidden = false;
+  requestAnimationFrame(() => modal.classList.add("is-open"));
+}
+btnBadges?.addEventListener("click", openAchievementsModal);
+
+// URL Deep-Links (?zone=projects or ?tour=1)
+const urlParams = new URLSearchParams(window.location.search);
+const deepZone = urlParams.get("zone");
+const deepTour = urlParams.get("tour") === "1";
+
 function startGame() {
   gameStarted = true;
   document.body.classList.add("is-playing");
@@ -499,7 +757,15 @@ function startGame() {
   window.setTimeout(() => {
     startOverlay.hidden = true;
   }, 360);
-  showToast("🚗 Drive onto any glowing pad or press E to inspect!");
+
+  if (deepZone && ZONES[deepZone]) {
+    warpToZone(deepZone, true);
+  } else if (deepTour) {
+    setAutopilot(true);
+    showToast("🧭 Guided Scenic Tour started!");
+  } else {
+    showToast("🚗 Drive onto any glowing pad or press E to inspect!");
+  }
 }
 
 startBtn.addEventListener("click", startGame);
@@ -508,7 +774,7 @@ startBtn.addEventListener("click", startGame);
 function drawMinimap() {
   const w = minimapCanvas.width;
   const h = minimapCanvas.height;
-  const scale = w / 180;
+  const scale = w / 270;
   const cx = w / 2;
   const cy = h / 2;
 
@@ -550,14 +816,42 @@ function drawMinimap() {
   // Water Ponds
   minimapCtx.fillStyle = "rgba(14, 165, 233, 0.55)";
   [
-    { x: 0, z: -46, rx: 11.5, rz: 7.4 },
-    { x: -26, z: -6, rx: 7.6, rz: 5.8 },
-    { x: 26, z: -6, rx: 7.6, rz: 5.8 },
+    { x: 0, z: -76, rx: 14.5, rz: 9.0 },
+    { x: -28, z: -26, rx: 12.5, rz: 8.6 },
+    { x: 29, z: -26, rx: 12.5, rz: 8.6 },
+    { x: 0, z: 72, rx: 11.0, rz: 6.5 },
   ].forEach((p) => {
     minimapCtx.beginPath();
     minimapCtx.ellipse(cx + p.x * scale, cy + p.z * scale, p.rx * scale, p.rz * scale, 0, 0, Math.PI * 2);
     minimapCtx.fill();
   });
+
+  // Elevated Railway Track & Live Express Train
+  const railY = cy + -38 * scale;
+  minimapCtx.strokeStyle = "rgba(248, 250, 252, 0.35)";
+  minimapCtx.lineWidth = 2;
+  minimapCtx.setLineDash([4, 3]);
+  minimapCtx.beginPath();
+  minimapCtx.moveTo(0, railY);
+  minimapCtx.lineTo(w, railY);
+  minimapCtx.stroke();
+  minimapCtx.setLineDash([]);
+  minimapCtx.fillStyle = "#38bdf8";
+  minimapCtx.fillRect(cx + campus.trainX * scale - 6, railY - 2, 10, 4);
+
+  // Collectible Orbs & Mission Crates on minimap
+  minimapCtx.fillStyle = "#fbbf24";
+  for (const orb of campus.orbs) {
+    if (orb.collected) continue;
+    minimapCtx.beginPath();
+    minimapCtx.arc(cx + orb.x * scale, cy + orb.z * scale, 2.2, 0, Math.PI * 2);
+    minimapCtx.fill();
+  }
+  minimapCtx.fillStyle = "#2dd4bf";
+  for (const mc of campus.missionCrates) {
+    if (mc.picked) continue;
+    minimapCtx.fillRect(cx + mc.x * scale - 2.5, cy + mc.z * scale - 2.5, 5, 5);
+  }
 
   // Zones
   Object.values(ZONES).forEach((z) => {
@@ -593,6 +887,33 @@ function drawMinimap() {
   minimapCtx.restore();
 }
 
+function updateGuideArrow(elapsed) {
+  let nearestZone = null;
+  let minDist = Infinity;
+  const cp = car.chassisBody.position;
+  for (const id of WARP_ORDER) {
+    if (discoveredZones.has(id)) continue;
+    const z = ZONES[id];
+    const d = Math.hypot(z.position.x - cp.x, z.position.z - cp.z);
+    if (d < minDist) {
+      minDist = d;
+      nearestZone = z;
+    }
+  }
+  if (!nearestZone || !gameStarted) {
+    guideArrowGroup.visible = false;
+    return;
+  }
+  guideArrowGroup.visible = true;
+  guideArrowGroup.position.set(
+    cp.x,
+    cp.y + 2.6 + Math.sin(elapsed * 4) * 0.16,
+    cp.z
+  );
+  const angle = Math.atan2(nearestZone.position.x - cp.x, nearestZone.position.z - cp.z);
+  guideArrowGroup.rotation.y = angle;
+}
+
 // Camera smoothing state
 const camLookTarget = new THREE.Vector3(0, 1, 0);
 const camPosTarget = new THREE.Vector3(18, 22, 32);
@@ -600,6 +921,13 @@ const camPosTarget = new THREE.Vector3(18, 22, 32);
 function updateCamera(dt) {
   const carPos = car.carGroup.position;
   const isPortrait = window.innerWidth / Math.max(1, window.innerHeight) < 0.85;
+
+  // Dynamic FOV kick during Nitro Boost
+  const targetFov = getResponsiveFov() + (car.isBoosting ? 7 : 0);
+  if (Math.abs(camera.fov - targetFov) > 0.05) {
+    camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt * 6));
+    camera.updateProjectionMatrix();
+  }
 
   if (cameraMode === "isometric") {
     const zoom = isPortrait ? 1.22 : 1.0;
@@ -677,9 +1005,26 @@ function animate() {
   const input = getCombinedInput();
   car.update(dt, input);
   physicsWorld.step(1 / 60, dt, 3);
-  campus.update(dt, elapsed, car);
+  campus.update(dt, elapsed, car, input);
   weather.update(dt, elapsed, car.carGroup.position);
+  sound.updateNatureAmbience(
+    dt,
+    weather.currentState.id,
+    campus.getWaterfallProximity(car.carGroup.position)
+  );
+  updateGuideArrow(elapsed);
   updateCamera(dt);
+
+  // Auto Eco-Mode check if framerate stays below 25fps for > 4s
+  if (gameStarted && !ecoMode && dt > 0.04) {
+    lowFpsSeconds += dt;
+    if (lowFpsSeconds > 4.0) {
+      setEcoQuality(true);
+      showToast("🌱 Switched to Eco Quality for smoother FPS");
+    }
+  } else {
+    lowFpsSeconds = Math.max(0, lowFpsSeconds - dt * 0.5);
+  }
 
   if (gameStarted) {
     checkZoneProximity();
@@ -691,7 +1036,15 @@ function animate() {
     hudTick = 0;
     speedEl.textContent = String(car.speedKmh);
     nitroFillEl.style.width = `${Math.round(car.nitro)}%`;
+    orbsCountEl.textContent = `${campus.getCollectedOrbsCount()} / ${campus.orbs.length}`;
     pinsCountEl.textContent = `${campus.getKnockedPinsCount()} / 10`;
+    if (campus.getMowedCount() >= 40) unlockBadge("mower");
+    if (lapChip && lapTimeEl) {
+      lapChip.hidden = !campus.lapActive;
+      if (campus.lapActive) {
+        lapTimeEl.textContent = `${(elapsed - campus.lapStartTime).toFixed(1)}s`;
+      }
+    }
     drawMinimap();
   }
 
@@ -700,6 +1053,10 @@ function animate() {
 
 // Initialize counts and start loop
 zonesCountEl.textContent = `${discoveredZones.size} / ${WARP_ORDER.length}`;
+if (badgesCountEl) badgesCountEl.textContent = `${unlockedBadges.size} / ${ACHIEVEMENT_DEFS.length}`;
+if (deepZone && ZONES[deepZone]) {
+  showToast(`📍 Ready to launch at ${ZONES[deepZone].title}`);
+}
 void IMPACT_METRICS;
 void PROFILE;
 animate();
