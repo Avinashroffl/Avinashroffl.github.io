@@ -143,7 +143,7 @@ export class CampusWorld {
     this.planeGroup = null;
     this.planeProp = null;
     this.planeContrails = [];
-    this.planeState = { active: false, timer: 4, pos: new THREE.Vector3(), dir: new THREE.Vector3(), dist: 0, maxDist: 340 };
+    this.planeState = { active: false, timer: 1.5, pos: new THREE.Vector3(), dir: new THREE.Vector3(), dist: 0, maxDist: 220 };
     this.campfireLight = null;
     this.campfireEmbers = [];
     this.fireworkParticles = [];
@@ -296,17 +296,17 @@ export class CampusWorld {
     if (Math.hypot(x - -86, z - 48) < 5.5 + extraMargin) return false;
     if (Math.abs(z - -38) < 5.5 + extraMargin) return false;
 
-    // Roadside buildings
+    // Roadside buildings (all 10.5m clear off-road)
     const buildingSpots = [
-      [-18, 22],
-      [20, 18],
-      [-46, -6],
-      [46, -6],
-      [-34, 52],
-      [34, 52],
+      [-38.8, 1.5],
+      [38.8, 1.5],
+      [-32.6, 28.6],
+      [32.6, 28.6],
+      [-52.6, 43.3],
+      [71.4, 52.7],
     ];
     for (const [bx, bz] of buildingSpots) {
-      if (Math.hypot(x - bx, z - bz) < 9.5 + extraMargin) return false;
+      if (Math.hypot(x - bx, z - bz) < 8.5 + extraMargin) return false;
     }
 
     return true;
@@ -1753,7 +1753,7 @@ export class CampusWorld {
         radiusZ: 34 + flock * 22 + rand() * 18,
         centerX: flock === 0 ? -10 : 14,
         centerZ: flock === 0 ? -12 : 16,
-        altitude: 14 + rand() * 9,
+        altitude: 8.5 + rand() * 3.5,
         speed: (0.12 + flock * 0.03) * (flock === 0 ? 1 : -1),
         angleOffset: memberOffset * 0.14 + flock * 2.2,
         flapSpeed: 7.5 + rand() * 2.5,
@@ -2263,17 +2263,32 @@ export class CampusWorld {
 
   _buildTownBuildings() {
     const buildings = [
-      { x: -18, z: 22, w: 6.4, h: 5.5, d: 5.4, color: 0x1e293b, roof: 0xf59e0b, label: "JAVA CAFÉ" },
-      { x: 20, z: 18, w: 7.0, h: 7.2, d: 5.8, color: 0x0f2537, roof: 0x2dd4bf, label: "SPRING HUB" },
-      { x: -46, z: -6, w: 6.8, h: 6.0, d: 6.0, color: 0x1e293b, roof: 0x38bdf8, label: "CLOUD GARAGE" },
-      { x: 46, z: -6, w: 7.2, h: 8.4, d: 6.2, color: 0x162436, roof: 0xa78bfa, label: "KAFKA RELAY" },
-      { x: -34, z: 52, w: 7.8, h: 6.6, d: 5.8, color: 0x1f2937, roof: 0x34d399, label: "TCE DORMS" },
-      { x: 34, z: 52, w: 6.8, h: 6.2, d: 5.6, color: 0x1e293b, roof: 0xfb7185, label: "TECH LOUNGE" },
+      { x: -38.8, z: 1.5, rot: 0.31, w: 6.4, h: 5.5, d: 5.4, color: 0x1e293b, roof: 0xf59e0b, label: "JAVA CAFÉ" },
+      { x: 38.8, z: 1.5, rot: -0.31, w: 7.0, h: 7.2, d: 5.8, color: 0x0f2537, roof: 0x2dd4bf, label: "SPRING HUB" },
+      { x: -32.6, z: 28.6, rot: 0.96, w: 6.8, h: 6.0, d: 6.0, color: 0x1e293b, roof: 0x38bdf8, label: "CLOUD GARAGE" },
+      { x: 32.6, z: 28.6, rot: -0.96, w: 7.2, h: 8.4, d: 6.2, color: 0x162436, roof: 0xa78bfa, label: "KAFKA RELAY" },
+      { x: -52.6, z: 43.3, rot: -1.11, w: 7.8, h: 6.6, d: 5.8, color: 0x1f2937, roof: 0x34d399, label: "TCE DORMS" },
+      { x: 71.4, z: 52.7, rot: -2.03, w: 6.8, h: 6.2, d: 5.6, color: 0x1e293b, roof: 0xfb7185, label: "TECH LOUNGE" },
     ];
 
     buildings.forEach((b) => {
+      const grp = new THREE.Group();
+      grp.position.set(b.x, 0, b.z);
+      grp.rotation.y = b.rot;
+
       const wallMat = new THREE.MeshStandardMaterial({ color: b.color, roughness: 0.72 });
-      this._addStaticBox(b.x, b.h / 2, b.z, b.w, b.h, b.d, wallMat);
+      const walls = new THREE.Mesh(new THREE.BoxGeometry(b.w, b.h, b.d), wallMat);
+      walls.position.y = b.h / 2;
+      walls.castShadow = true;
+      walls.receiveShadow = true;
+      grp.add(walls);
+
+      // Physics collider aligned to building rotation
+      const body = new CANNON.Body({ mass: 0 });
+      body.addShape(new CANNON.Box(new CANNON.Vec3(b.w / 2, b.h / 2, b.d / 2)));
+      body.position.set(b.x, b.h / 2, b.z);
+      body.quaternion.setFromEuler(0, b.rot, 0);
+      this.world.addBody(body);
 
       const roofMat = new THREE.MeshStandardMaterial({
         color: b.roof,
@@ -2282,9 +2297,9 @@ export class CampusWorld {
         emissiveIntensity: 0.16,
       });
       const roof = new THREE.Mesh(new THREE.BoxGeometry(b.w + 0.6, 0.45, b.d + 0.6), roofMat);
-      roof.position.set(b.x, b.h + 0.22, b.z);
+      roof.position.y = b.h + 0.22;
       roof.castShadow = true;
-      this.scene.add(roof);
+      grp.add(roof);
 
       const winMat = new THREE.MeshStandardMaterial({
         color: 0xfef3c7,
@@ -2295,10 +2310,10 @@ export class CampusWorld {
       for (let wy = 1.6; wy < b.h - 0.8; wy += 1.9) {
         for (let wx = -b.w / 2 + 1.4; wx <= b.w / 2 - 1.4; wx += 2.0) {
           const w1 = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.9, 0.12), winMat);
-          w1.position.set(b.x + wx, wy, b.z + b.d / 2 + 0.04);
+          w1.position.set(wx, wy, b.d / 2 + 0.04);
           const w2 = w1.clone();
-          w2.position.z = b.z - b.d / 2 - 0.04;
-          this.scene.add(w1, w2);
+          w2.position.z = -b.d / 2 - 0.04;
+          grp.add(w1, w2);
         }
       }
 
@@ -2306,8 +2321,9 @@ export class CampusWorld {
         new THREE.PlaneGeometry(b.w * 0.78, 1.15),
         new THREE.MeshBasicMaterial({ map: createSignTexture(b.label, "Campus District", "#2dd4bf") })
       );
-      sign.position.set(b.x, b.h - 0.8, b.z + b.d / 2 + 0.08);
-      this.scene.add(sign);
+      sign.position.set(0, b.h - 0.8, b.d / 2 + 0.08);
+      grp.add(sign);
+      this.scene.add(grp);
     });
   }
 
@@ -2418,14 +2434,17 @@ export class CampusWorld {
 
     const fuselage = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.65, 5.2, 10), bodyMat);
     fuselage.rotation.x = Math.PI / 2;
+    fuselage.castShadow = true;
     const noseCone = new THREE.Mesh(new THREE.ConeGeometry(0.65, 1.4, 10), tailMat);
     noseCone.rotation.x = Math.PI / 2;
     noseCone.position.z = 3.2;
 
     const mainWing = new THREE.Mesh(new THREE.BoxGeometry(8.4, 0.14, 1.4), wingMat);
     mainWing.position.set(0, 0.1, 0.3);
+    mainWing.castShadow = true;
     const tailWing = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.1, 0.8), wingMat);
     tailWing.position.set(0, 0.25, -2.2);
+    tailWing.castShadow = true;
     const vFin = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.25, 1.0), tailMat);
     vFin.position.set(0, 0.75, -2.1);
 
@@ -2438,17 +2457,18 @@ export class CampusWorld {
 
     // Blinking wingtip navigation lights
     const navL = new THREE.Mesh(
-      new THREE.SphereGeometry(0.18, 6, 6),
+      new THREE.SphereGeometry(0.22, 6, 6),
       new THREE.MeshBasicMaterial({ color: 0xef4444 })
     );
     navL.position.set(-4.2, 0.15, 0.3);
     const navR = new THREE.Mesh(
-      new THREE.SphereGeometry(0.18, 6, 6),
+      new THREE.SphereGeometry(0.22, 6, 6),
       new THREE.MeshBasicMaterial({ color: 0x22c55e })
     );
     navR.position.set(4.2, 0.15, 0.3);
 
     this.planeGroup.add(fuselage, noseCone, mainWing, tailWing, vFin, this.planeProp, navL, navR);
+    this.planeGroup.scale.setScalar(1.45);
     this.planeGroup.visible = false;
     this.scene.add(this.planeGroup);
 
@@ -2624,45 +2644,46 @@ export class CampusWorld {
       this.trainGroup.position.x = this.trainX;
     }
 
-    // Random overhead Aeroplane flying above the birds (y = 33..42m)
+    // Random overhead Aeroplane flying above the birds (y = 14.5..16.8m, visible in Iso & Chase cams!)
     if (this.planeGroup) {
       if (!this.planeState.active) {
         this.planeState.timer -= dt;
         if (this.planeState.timer <= 0) {
+          const cp = car.chassisBody.position;
           const angle = Math.random() * Math.PI * 2;
           const dx = Math.cos(angle);
           const dz = Math.sin(angle);
-          const offsetX = (Math.random() - 0.5) * 60;
-          const offsetZ = (Math.random() - 0.5) * 60;
-          const alt = 34 + Math.random() * 8;
-          this.planeState.pos.set(offsetX - dx * 170, alt, offsetZ - dz * 170);
+          const targetX = cp.x + (Math.random() - 0.5) * 18;
+          const targetZ = cp.z - 10 + (Math.random() - 0.5) * 14;
+          const alt = 14.5 + Math.random() * 2.3;
+          this.planeState.pos.set(targetX - dx * 95, alt, targetZ - dz * 95);
           this.planeState.dir.set(dx, 0, dz);
           this.planeState.dist = 0;
-          this.planeState.maxDist = 340;
+          this.planeState.maxDist = 210;
           this.planeState.active = true;
           this.planeGroup.visible = true;
           this.planeGroup.rotation.y = Math.atan2(dx, dz);
         }
       } else {
-        const planeSpeed = 28;
+        const planeSpeed = 24;
         this.planeState.pos.addScaledVector(this.planeState.dir, planeSpeed * dt);
         this.planeState.dist += planeSpeed * dt;
         this.planeGroup.position.copy(this.planeState.pos);
-        if (this.planeProp) this.planeProp.rotation.z += dt * 28;
+        if (this.planeProp) this.planeProp.rotation.z += dt * 30;
 
         this.contrailTimer -= dt;
         if (this.contrailTimer <= 0) {
-          this.contrailTimer = 0.14;
+          this.contrailTimer = 0.12;
           const p = this.planeContrails[this.contrailCursor];
           this.contrailCursor = (this.contrailCursor + 1) % this.planeContrails.length;
-          p.mesh.position.copy(this.planeState.pos).addScaledVector(this.planeState.dir, -3.4);
+          p.mesh.position.copy(this.planeState.pos).addScaledVector(this.planeState.dir, -5.0);
           p.mesh.visible = true;
-          p.mesh.scale.setScalar(0.8);
-          p.life = 2.2;
+          p.mesh.scale.setScalar(0.95);
+          p.life = 2.4;
         }
         if (this.planeState.dist >= this.planeState.maxDist) {
           this.planeState.active = false;
-          this.planeState.timer = 9 + Math.random() * 10;
+          this.planeState.timer = 7 + Math.random() * 8;
           this.planeGroup.visible = false;
         }
       }

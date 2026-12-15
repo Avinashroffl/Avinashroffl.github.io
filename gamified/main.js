@@ -839,6 +839,25 @@ function drawMinimap() {
   minimapCtx.fillStyle = "#38bdf8";
   minimapCtx.fillRect(cx + campus.trainX * scale - 6, railY - 2, 10, 4);
 
+  // Live Aeroplane blip on minimap when flying overhead
+  if (campus.planeState.active) {
+    const ax = cx + campus.planeState.pos.x * scale;
+    const az = cy + campus.planeState.pos.z * scale;
+    const pAng = Math.atan2(campus.planeState.dir.z, campus.planeState.dir.x);
+    minimapCtx.save();
+    minimapCtx.translate(ax, az);
+    minimapCtx.rotate(pAng);
+    minimapCtx.fillStyle = "#f43f5e";
+    minimapCtx.beginPath();
+    minimapCtx.moveTo(6, 0);
+    minimapCtx.lineTo(-4, -4);
+    minimapCtx.lineTo(-2, 0);
+    minimapCtx.lineTo(-4, 4);
+    minimapCtx.closePath();
+    minimapCtx.fill();
+    minimapCtx.restore();
+  }
+
   // Collectible Orbs & Mission Crates on minimap
   minimapCtx.fillStyle = "#fbbf24";
   for (const orb of campus.orbs) {
